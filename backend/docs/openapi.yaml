@@ -1,0 +1,340 @@
+openapi: 3.0.3
+info:
+  title: Enterprise Project & Team Management Platform API
+  version: 1.0.0
+  description: Multi-organization project, team, and task management backend API.
+servers:
+  - url: http://localhost:5000/api
+    description: Local development API
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+        code: { type: string }
+    AuthUser:
+      type: object
+      required: [id, fullName, email, role]
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [superadmin, admin, manager, employee] }
+        organizationId: { type: string }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Service and database health check
+      security: []
+      responses:
+        '200': { description: Database connected }
+        '503': { description: Database unavailable }
+  /auth/csrf-token:
+    get:
+      summary: Issue double-submit CSRF cookie and token
+      security: []
+      responses:
+        '200': { description: CSRF token issued }
+  /auth/register:
+    post:
+      summary: Register employee (via invitation token or open policy when enabled)
+      security: []
+      responses:
+        '201': { description: Account created }
+        '403': { description: Public registration disabled (invite-only) }
+        '409': { description: Duplicate email }
+  /auth/login:
+    post:
+      summary: Authenticate user and set HttpOnly access/refresh cookies
+      security: []
+      responses:
+        '200': { description: Authenticated user }
+        '401': { description: Invalid credentials }
+        '403': { description: Account restricted or blocked }
+  /auth/refresh:
+    post:
+      summary: Rotate refresh session and issue fresh access/refresh cookies
+      security: []
+      responses:
+        '200': { description: Session rotated }
+        '401': { description: Invalid or reused refresh token }
+  /auth/logout:
+    post:
+      summary: Revoke refresh session and clear auth cookies
+      responses:
+        '200': { description: Signed out }
+  /auth/me:
+    get:
+      summary: Get current authenticated user
+      responses:
+        '200': { description: Current user }
+        '401': { description: Unauthenticated }
+  /auth/forgot-password:
+    post:
+      summary: Request 6-digit password reset OTP
+      security: []
+      responses:
+        '200': { description: Generic confirmation }
+  /auth/verify-reset-code:
+    post:
+      summary: Verify 6-digit OTP and issue single-use resetToken
+      security: []
+      responses:
+        '200': { description: Returns resetToken }
+        '400': { description: Invalid or expired OTP }
+  /auth/reset-password:
+    post:
+      summary: Reset password using single-use resetToken and revoke active sessions
+      security: []
+      responses:
+        '200': { description: Password updated }
+  /invitations/verify:
+    get:
+      summary: Verify single-use invitation token metadata
+      security: []
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Invitation metadata }
+        '400': { description: Invalid or expired invitation }
+  /invitations/accept:
+    post:
+      summary: Atomically accept invitation and create/activate membership
+      security: []
+      responses:
+        '201': { description: Invitation accepted }
+        '400': { description: Invalid, expired, or already used invitation }
+  /platform/organizations:
+    get:
+      summary: List organizations (Superadmin)
+      responses:
+        '200': { description: Paginated organizations }
+    post:
+      summary: Create organization and optionally invite initial Admin (Superadmin)
+      responses:
+        '201': { description: Organization created }
+  /platform/organizations/{organizationId}/admin-invitations:
+    post:
+      summary: Invite Organization Admin (Superadmin)
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Admin invitation created }
+  /platform/users:
+    get:
+      summary: List platform users (Superadmin)
+      responses:
+        '200': { description: Paginated users }
+  /platform/audit-logs:
+    get:
+      summary: Query platform and organization audit logs (Superadmin)
+      responses:
+        '200': { description: Paginated audit logs }
+  /organizations/{organizationId}/members:
+    get:
+      summary: List scoped organization members
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Scoped member list }
+  /organizations/{organizationId}/invitations:
+    get:
+      summary: List organization invitations (Admin/Manager)
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Invitations list }
+    post:
+      summary: Create organization invitation (Admin/Manager)
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Invitation sent }
+  /organizations/{organizationId}/departments:
+    get:
+      summary: List organization departments
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Department list }
+    post:
+      summary: Create department (Admin)
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Department created }
+  /organizations/{organizationId}/teams:
+    get:
+      summary: List organization teams
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Team list }
+    post:
+      summary: Create team (Admin)
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Team created }
+  /organizations/{organizationId}/projects:
+    get:
+      summary: List projects within actor scope
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Paginated projects with derived progress }
+    post:
+      summary: Create project (Admin/Manager)
+      parameters:
+        - in: path
+          name: organizationId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Project created }
+  /projects/{projectId}/tasks:
+    get:
+      summary: List project tasks within actor scope
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Paginated tasks }
+    post:
+      summary: Create task (Admin or assigned Project Manager)
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Task created }
+  /tasks/{taskId}/status:
+    patch:
+      summary: Transition task status per workflow policy
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Task status updated }
+        '403': { description: Unauthorized transition }
+  /tasks/{taskId}/dependencies:
+    post:
+      summary: Add same-project dependency with cycle detection
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Dependency created }
+        '400': { description: Cycle or cross-project dependency rejected }
+  /tasks/{taskId}/comments:
+    get:
+      summary: List task comments
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Comments list }
+    post:
+      summary: Add task comment
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Comment added }
+  /tasks/{taskId}/attachments:
+    post:
+      summary: Upload validated task attachment to private storage
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: Attachment saved }
+  /manager/dashboard:
+    get:
+      summary: Session-scoped manager dashboard analytics
+      responses:
+        '200': { description: Direct reports and managed project metrics }
+  /employee/dashboard:
+    get:
+      summary: Session-scoped employee personal dashboard analytics
+      responses:
+        '200': { description: Personal task metrics }
+  /notifications:
+    get:
+      summary: List current user notifications
+      responses:
+        '200': { description: Paginated notifications }
+  /exports:
+    get:
+      summary: List scoped export jobs
+      responses:
+        '200': { description: Paginated export jobs }
+    post:
+      summary: Generate report export (PDF, CSV, Excel, Word, TXT)
+      responses:
+        '201': { description: Export job ready with signed download URL }
+

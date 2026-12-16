@@ -1,0 +1,51 @@
+import { apiRequest } from './apiClient'
+import type { CourseDomain, CourseDurationMonths, CourseRecord, CourseRequestRecord } from '../types/courses'
+
+export const courseService = {
+  catalog: () => apiRequest<{ items: CourseRecord[] }>('/courses'),
+  myRequests: () => apiRequest<{ items: CourseRequestRecord[] }>('/courses/my-requests'),
+  request: (courseId: string, durationMonths: CourseDurationMonths) =>
+    apiRequest<{ request: CourseRequestRecord }>('/courses/requests', {
+      method: 'POST',
+      body: { courseId, durationMonths },
+    }),
+  platformCatalog: () => apiRequest<{ items: CourseRecord[] }>('/platform/courses'),
+  createCourse: (input: { name: string; description: string; priceAmount: number }) =>
+    apiRequest<{ course: CourseRecord }>('/platform/courses', { method: 'POST', body: input }),
+  updateCourse: (courseId: string, input: { priceAmount?: number; isActive?: boolean }) =>
+    apiRequest<{ course: CourseRecord }>(`/platform/courses/${encodeURIComponent(courseId)}`, {
+      method: 'PATCH',
+      body: input,
+    }),
+  platformRequests: () =>
+    apiRequest<{ items: CourseRequestRecord[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(
+      '/platform/course-requests?limit=100',
+    ),
+  routeToOrganization: (requestId: string, organizationId: string) =>
+    apiRequest<{ request: CourseRequestRecord }>(
+      `/platform/course-requests/${encodeURIComponent(requestId)}/route`,
+      { method: 'POST', body: { organizationId } },
+    ),
+  organizationRequests: (organizationId: string) =>
+    apiRequest<{ items: CourseRequestRecord[] }>(
+      `/organizations/${encodeURIComponent(organizationId)}/course-requests?limit=100`,
+    ),
+  assignManager: (organizationId: string, requestId: string, managerMembershipId: string) =>
+    apiRequest<{ request: CourseRequestRecord }>(
+      `/organizations/${encodeURIComponent(organizationId)}/course-requests/${encodeURIComponent(requestId)}/assign-manager`,
+      { method: 'POST', body: { managerMembershipId } },
+    ),
+  managerRequests: () => apiRequest<{ items: CourseRequestRecord[] }>('/manager/course-requests'),
+  decide: (requestId: string, decision: 'approve' | 'reject', reason?: string) =>
+    apiRequest<{ request: CourseRequestRecord }>(
+      `/manager/course-requests/${encodeURIComponent(requestId)}/decision`,
+      { method: 'POST', body: { decision, ...(reason ? { reason } : {}) } },
+    ),
+}
+
+export function getCourseDomainLabel(domain: CourseDomain): string {
+  return domain
+    .split('_')
+    .map((part) => part.length ? part[0].toUpperCase() + part.slice(1) : part)
+    .join(' ')
+}

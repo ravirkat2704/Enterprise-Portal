@@ -1,0 +1,693 @@
+import mongoose from 'mongoose'
+import { ActivityEventModel } from '../models/ActivityEvent.js'
+import { AuditLogModel } from '../models/AuditLog.js'
+import { InvitationModel } from '../models/Invitation.js'
+import { MembershipModel } from '../models/Membership.js'
+import { OrganizationModel } from '../models/Organization.js'
+import { PlanModel } from '../models/Plan.js'
+import { PlatformSettingsModel } from '../models/PlatformSettings.js'
+import { SubscriptionModel } from '../models/Subscription.js'
+import { UserModel } from '../models/User.js'
+import type { AuthContext } from '../types/express.js'
+import { AppError } from '../utils/errors.js'
+import { parsePagination } from '../utils/pagination.js'
+import { slugify, toObjectId } from '../utils/validation.js'
+import { recordActivityEvent, recordAuditLog } from './auditService.js'
+import { createInvitation } from './invitationService.js'
+import { revokeAllUserSessions } from './sessionService.js'
+
+interface RequestMeta {
+  requestId?: string
+  ipAddress?: string
+  userAgent?: string
+}
+
+export async function getPlatformOverview() {
+  const [organizations, people, activeAccounts, restrictedAccounts, recentActivity] =
+    await Promise.all([
+      OrganizationModel.countDocuments({ status: { $ne: 'archived' } }),
+      UserModel.countDocuments({ isSuperadmin: false, deletedAt: { $exists: false } }),
+      UserModel.countDocuments({
+        isSuperadmin: false,
+        accountStatus: 'active',
+        deletedAt: { $exists: false },
+      }),
+      UserModel.countDocuments({
+        isSuperadmin: false,
+        accountStatus: { $in: ['restricted', 'blocked', 'suspended'] },
+        deletedAt: { $exists: false },
+      }),
+      ActivityEventModel.find().sort({ createdAt: -1 }).limit(15).lean(),
+    ])
+
+  return {
+    organizations,
+    people,
+    activeAccounts,
+    restrictedAccounts,
+    activity: recentActivity.map((item) => ({
+      id: item._id.toString(),
+      action: item.action,
+      actor: item.actorName,
+      summary: item.summary,
+      organizationId: item.organizationId?.toString(),
+      occurredAt: item.createdAt,
+    })),
+  }
+}
+
+export async function listOrganizations(query: Record<string, unknown>) {
+  const { page, limit, skip, sortBy, sortOrder } = parsePagination(query, {
+    allowedSortFields: ['createdAt', 'name', 'status'],
+    defaultSortBy: 'createdAt',
+  })
+
+  const filter: Record<string, unknown> = {}
+  if (typeof query.status === 'string' && ['active', 'inactive', 'archived'].includes(query.status)) {
+    filter.status = query.status
+  }
+  if (typeof query.q === 'string' && query.q.trim()) {
+    const escaped = query.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    filter.name = { $regex: escaped, $options: 'i' }
+  }
+
+  const [orgs, total] = await Promise.all([
+    OrganizationModel.find(filter)
+      .sort({ [sortBy]: sortOrder })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    OrganizationModel.countDocuments(filter),
+  ])
+
+  const orgIds = orgs.map((o) => o._id)
+  const counts = await MembershipModel.aggregate<{
+    _id: { organizationId: mongoose.Types.ObjectId; role: string }
+    count: number
+  }>([
+    { $match: { organizationId: { $in: orgIds }, status: { $ne: 'removed' } } },
+    { $group: { _id: { organizationId: '$organizationId', role: '$role' }, count: { $sum: 1 } } },
+  ])
+
+  const countMap = new Map<string, { adminCount: number; managerCount: number; employeeCount: number }>()
+  for (const row of counts) {
+    const key = row._id.organizationId.toString()
+    const current = countMap.get(key) ?? { adminCount: 0, managerCount: 0, employeeCount: 0 }
+    if (row._id.role === 'admin') current.adminCount = row.count
+    if (row._id.role === 'manager') current.managerCount = row.count
+    if (row._id.role === 'employee') current.employeeCount = row.count
+    countMap.set(key, current)
+  }
+
+  return {
+    items: orgs.map((org) => {
+      const c = countMap.get(org._id.toString()) ?? {
+        adminCount: 0,
+        managerCount: 0,
+        employeeCount: 0,
+      }
+      return {
+        id: org._id.toString(),
+        name: org.name,
+        slug: org.slug,
+        status: org.status,
+        contactEmail: org.contactEmail,
+        contactPhone: org.contactPhone,
+        website: org.website,
+        ...c,
+        createdAt: org.createdAt,
+        updatedAt: org.updatedAt,
+      }
+    }),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  }
+}
+
+export async function createOrganization(
+  actor: AuthContext,
+  input: {
+    name: string
+    contactEmail?: string
+    contactPhone?: string
+    website?: string
+    address?: string
+    adminEmail?: string
+    adminFirstName?: string
+    adminLastName?: string
+    planId?: string
+  },
+  meta: RequestMeta = {},
+) {
+  const baseSlug = slugify(input.name) || 'org'
+  let slug = baseSlug
+  let suffix = 1
+  while (await OrganizationModel.exists({ slug })) {
+    suffix += 1
+    slug = `${baseSlug}-${suffix}`
+  }
+
+  const org = await OrganizationModel.create({
+    name: input.name.trim(),
+    slug,
+    contactEmail: input.contactEmail,
+    contactPhone: input.contactPhone,
+    website: input.website,
+    address: input.address,
+    status: 'active',
+  })
+
+  if (input.planId) {
+    const plan = await PlanModel.findById(toObjectId(input.planId, 'planId'))
+    if (!plan || !plan.isActive) {
+      throw new AppError(400, 'Selected plan is unavailable.', 'INVALID_PLAN')
+    }
+    const sub = await SubscriptionModel.create({
+      organizationId: org._id,
+      planId: plan._id,
+      status: 'active',
+    })
+    org.subscriptionId = sub._id
+    await org.save()
+  }
+
+  let invitation = null
+  if (input.adminEmail) {
+    invitation = await createInvitation(
+      actor,
+      {
+        organizationId: org._id.toString(),
+        email: input.adminEmail,
+        firstName: input.adminFirstName,
+        lastName: input.adminLastName,
+        role: 'admin',
+        designation: 'Organization Admin',
+      },
+      meta,
+    )
+  }
+
+  await recordAuditLog({
+    scope: 'platform',
+    organizationId: org._id,
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.organization_created',
+    targetType: 'organization',
+    targetId: org._id.toString(),
+    metadata: { name: org.name, slug: org.slug },
+    ...meta,
+  })
+
+  await recordActivityEvent({
+    scope: 'platform',
+    organizationId: org._id,
+    actorUserId: actor.userId,
+    actorName: actor.fullName,
+    action: 'organization.created',
+    entityType: 'organization',
+    entityId: org._id.toString(),
+    summary: `Organization "${org.name}" was created`,
+  })
+
+  return {
+    organization: {
+      id: org._id.toString(),
+      name: org.name,
+      slug: org.slug,
+      status: org.status,
+      createdAt: org.createdAt,
+    },
+    ...(invitation ? { adminInvitation: invitation } : {}),
+  }
+}
+
+export async function updateOrganization(
+  actor: AuthContext,
+  organizationId: string,
+  input: {
+    name?: string
+    status?: 'active' | 'inactive' | 'archived'
+    contactEmail?: string
+    contactPhone?: string
+    website?: string
+    address?: string
+  },
+  meta: RequestMeta = {},
+) {
+  const org = await OrganizationModel.findById(toObjectId(organizationId, 'organizationId'))
+  if (!org) {
+    throw new AppError(404, 'Organization not found.', 'NOT_FOUND')
+  }
+
+  if (input.name !== undefined) org.name = input.name.trim()
+  if (input.contactEmail !== undefined) org.contactEmail = input.contactEmail
+  if (input.contactPhone !== undefined) org.contactPhone = input.contactPhone
+  if (input.website !== undefined) org.website = input.website
+  if (input.address !== undefined) org.address = input.address
+  if (input.status !== undefined) {
+    org.status = input.status
+    if (input.status === 'archived') {
+      org.archivedAt = new Date()
+      org.archivedBy = toObjectId(actor.userId, 'actorUserId')
+    } else {
+      org.archivedAt = undefined
+      org.archivedBy = undefined
+    }
+  }
+  await org.save()
+
+  await recordAuditLog({
+    scope: 'platform',
+    organizationId: org._id,
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.organization_updated',
+    targetType: 'organization',
+    targetId: org._id.toString(),
+    metadata: { status: org.status },
+    ...meta,
+  })
+
+  return {
+    id: org._id.toString(),
+    name: org.name,
+    slug: org.slug,
+    status: org.status,
+    updatedAt: org.updatedAt,
+  }
+}
+
+export async function listPlatformUsers(query: Record<string, unknown>) {
+  const { page, limit, skip, sortBy, sortOrder } = parsePagination(query, {
+    allowedSortFields: ['createdAt', 'fullName', 'email', 'accountStatus'],
+    defaultSortBy: 'createdAt',
+  })
+
+  const filter: Record<string, unknown> = {
+    isSuperadmin: false,
+    deletedAt: { $exists: false },
+  }
+  if (
+    typeof query.status === 'string' &&
+    ['active', 'restricted', 'blocked', 'suspended'].includes(query.status)
+  ) {
+    filter.accountStatus = query.status
+  }
+  if (typeof query.q === 'string' && query.q.trim()) {
+    const escaped = query.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    filter.$or = [
+      { fullName: { $regex: escaped, $options: 'i' } },
+      { email: { $regex: escaped, $options: 'i' } },
+    ]
+  }
+
+  if (
+    (typeof query.organizationId === 'string' && mongoose.Types.ObjectId.isValid(query.organizationId)) ||
+    (typeof query.role === 'string' && ['admin', 'manager', 'employee'].includes(query.role))
+  ) {
+    const mFilter: Record<string, unknown> = { status: { $ne: 'removed' } }
+    if (typeof query.organizationId === 'string' && mongoose.Types.ObjectId.isValid(query.organizationId)) {
+      mFilter.organizationId = new mongoose.Types.ObjectId(query.organizationId)
+    }
+    if (typeof query.role === 'string' && ['admin', 'manager', 'employee'].includes(query.role)) {
+      mFilter.role = query.role
+    }
+    const memberships = await MembershipModel.find(mFilter).select('userId').lean()
+    filter._id = { $in: memberships.map((m) => m.userId) }
+  }
+
+  const [users, total] = await Promise.all([
+    UserModel.find(filter).sort({ [sortBy]: sortOrder }).skip(skip).limit(limit).lean(),
+    UserModel.countDocuments(filter),
+  ])
+
+  const userIds = users.map((u) => u._id)
+  const memberships = await MembershipModel.find({
+    userId: { $in: userIds },
+    status: { $ne: 'removed' },
+  })
+    .populate<{ organizationId: { _id: mongoose.Types.ObjectId; name: string } }>(
+      'organizationId',
+      'name',
+    )
+    .lean()
+
+  const membershipMap = new Map<string, (typeof memberships)[number]>()
+  for (const m of memberships) {
+    membershipMap.set(m.userId.toString(), m)
+  }
+
+  return {
+    items: users.map((user) => {
+      const m = membershipMap.get(user._id.toString())
+      return {
+        id: user._id.toString(),
+        fullName: user.fullName,
+        email: user.email,
+        accountStatus: user.accountStatus,
+        role: m?.role ?? 'employee',
+        designation: m?.designation,
+        organizationId: m?.organizationId?._id?.toString(),
+        organizationName: m?.organizationId?.name,
+        membershipStatus: m?.status,
+        createdAt: user.createdAt,
+      }
+    }),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  }
+}
+
+export async function changePlatformUserAccess(
+  actor: AuthContext,
+  targetUserId: string,
+  action: 'block' | 'unblock' | 'restrict' | 'unrestrict' | 'suspend' | 'delete',
+  reason?: string,
+  meta: RequestMeta = {},
+) {
+  const user = await UserModel.findById(toObjectId(targetUserId, 'userId'))
+  if (!user || user.isSuperadmin) {
+    throw new AppError(404, 'User not found.', 'NOT_FOUND')
+  }
+
+  const now = new Date()
+  if (action === 'delete') {
+    user.accountStatus = 'deleted'
+    user.deletedAt = now
+    user.deletedBy = toObjectId(actor.userId, 'actorUserId')
+    user.statusReason = reason
+  } else if (action === 'block') {
+    user.accountStatus = 'blocked'
+    user.restrictedAt = now
+    user.restrictedBy = toObjectId(actor.userId, 'actorUserId')
+    user.statusReason = reason
+  } else if (action === 'restrict') {
+    user.accountStatus = 'restricted'
+    user.restrictedAt = now
+    user.restrictedBy = toObjectId(actor.userId, 'actorUserId')
+    user.statusReason = reason
+  } else if (action === 'suspend') {
+    user.accountStatus = 'suspended'
+    user.restrictedAt = now
+    user.restrictedBy = toObjectId(actor.userId, 'actorUserId')
+    user.statusReason = reason
+  } else {
+    user.accountStatus = 'active'
+    user.statusReason = undefined
+    user.restrictedAt = undefined
+    user.restrictedBy = undefined
+  }
+  await user.save()
+
+  if (action === 'block' || action === 'restrict' || action === 'suspend' || action === 'delete') {
+    await revokeAllUserSessions(user._id, `platform_${action}`)
+  }
+
+  await recordAuditLog({
+    scope: 'platform',
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: `platform.user_${action}`,
+    targetType: 'user',
+    targetId: user._id.toString(),
+    reason,
+    ...meta,
+  })
+
+  return { message: `User account ${action} action completed.`, accountStatus: user.accountStatus }
+}
+
+export async function getPlatformHierarchy() {
+  const orgs = await OrganizationModel.find({ status: { $ne: 'archived' } }).sort({ name: 1 }).lean()
+  const memberships = await MembershipModel.find({ status: { $ne: 'removed' } })
+    .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string } }>(
+      'userId',
+      'fullName email',
+    )
+    .lean()
+
+  return orgs.map((org) => {
+    const orgMembers = memberships.filter((m) => m.organizationId.toString() === org._id.toString())
+    return {
+      organizationId: org._id.toString(),
+      organizationName: org.name,
+      status: org.status,
+      members: orgMembers.map((m) => ({
+        membershipId: m._id.toString(),
+        userId: m.userId?._id?.toString(),
+        fullName: m.userId?.fullName,
+        email: m.userId?.email,
+        role: m.role,
+        designation: m.designation,
+        managerMembershipId: m.managerMembershipId?.toString(),
+        status: m.status,
+      })),
+    }
+  })
+}
+
+export async function listPlatformAuditLogs(query: Record<string, unknown>) {
+  const { page, limit, skip } = parsePagination(query, {
+    allowedSortFields: ['createdAt'],
+    defaultSortBy: 'createdAt',
+  })
+
+  const filter: Record<string, unknown> = {}
+  if (typeof query.scope === 'string' && ['platform', 'organization'].includes(query.scope)) {
+    filter.scope = query.scope
+  }
+  if (typeof query.organizationId === 'string' && mongoose.Types.ObjectId.isValid(query.organizationId)) {
+    filter.organizationId = new mongoose.Types.ObjectId(query.organizationId)
+  }
+  if (typeof query.action === 'string' && query.action.trim()) {
+    filter.action = query.action.trim()
+  }
+
+  const [items, total] = await Promise.all([
+    AuditLogModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    AuditLogModel.countDocuments(filter),
+  ])
+
+  return {
+    items: items.map((log) => ({
+      id: log._id.toString(),
+      scope: log.scope,
+      organizationId: log.organizationId?.toString(),
+      actorUserId: log.actorUserId?.toString(),
+      actorEmail: log.actorEmail,
+      actorRole: log.actorRole,
+      action: log.action,
+      targetType: log.targetType,
+      targetId: log.targetId,
+      reason: log.reason,
+      metadata: log.metadata,
+      requestId: log.requestId,
+      createdAt: log.createdAt,
+    })),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  }
+}
+
+export async function getPlatformSettings() {
+  const existing = await PlatformSettingsModel.findOne({ key: 'default' })
+  if (existing) {
+    return {
+      organizationSignup: existing.organizationSignup,
+      defaultAccountStatus: existing.defaultAccountStatus,
+      sessionDurationHours: existing.sessionDurationHours,
+      auditRetentionMonths: existing.auditRetentionMonths,
+    }
+  }
+  const created = await PlatformSettingsModel.create({ key: 'default' })
+  return {
+    organizationSignup: created.organizationSignup,
+    defaultAccountStatus: created.defaultAccountStatus,
+    sessionDurationHours: created.sessionDurationHours,
+    auditRetentionMonths: created.auditRetentionMonths,
+  }
+}
+
+export async function updatePlatformSettings(
+  actor: AuthContext,
+  input: Partial<{
+    organizationSignup: 'invite-only' | 'open'
+    defaultAccountStatus: 'active' | 'pending'
+    sessionDurationHours: number
+    auditRetentionMonths: number
+  }>,
+  meta: RequestMeta = {},
+) {
+  const updated = await PlatformSettingsModel.findOneAndUpdate(
+    { key: 'default' },
+    {
+      $set: {
+        ...input,
+        updatedByUserId: toObjectId(actor.userId, 'actorUserId'),
+      },
+    },
+    { upsert: true, returnDocument: 'after', runValidators: true },
+  )
+
+  await recordAuditLog({
+    scope: 'platform',
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.settings_updated',
+    targetType: 'platformSettings',
+    targetId: 'default',
+    metadata: input as Record<string, unknown>,
+    ...meta,
+  })
+
+  return {
+    organizationSignup: updated.organizationSignup,
+    defaultAccountStatus: updated.defaultAccountStatus,
+    sessionDurationHours: updated.sessionDurationHours,
+    auditRetentionMonths: updated.auditRetentionMonths,
+  }
+}
+
+export async function listPlans() {
+  const plans = await PlanModel.find().sort({ createdAt: 1 }).lean()
+  return plans.map((p) => ({
+    id: p._id.toString(),
+    code: p.code,
+    name: p.name,
+    description: p.description,
+    maxUsers: p.maxUsers,
+    maxProjects: p.maxProjects,
+    maxStorageMb: p.maxStorageMb,
+    features: p.features,
+    isActive: p.isActive,
+  }))
+}
+
+export async function createPlan(
+  actor: AuthContext,
+  input: {
+    code: string
+    name: string
+    description?: string
+    maxUsers: number
+    maxProjects: number
+    maxStorageMb: number
+    features?: string[]
+  },
+  meta: RequestMeta = {},
+) {
+  const plan = await PlanModel.create({
+    ...input,
+    code: input.code.trim().toLowerCase(),
+    name: input.name.trim(),
+    isActive: true,
+  })
+  await recordAuditLog({
+    scope: 'platform',
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.plan_created',
+    targetType: 'plan',
+    targetId: plan._id.toString(),
+    ...meta,
+  })
+  return {
+    id: plan._id.toString(),
+    code: plan.code,
+    name: plan.name,
+    maxUsers: plan.maxUsers,
+    maxProjects: plan.maxProjects,
+    maxStorageMb: plan.maxStorageMb,
+    features: plan.features,
+    isActive: plan.isActive,
+  }
+}
+
+export async function assignOrganizationSubscription(
+  actor: AuthContext,
+  organizationId: string,
+  planId: string,
+  status: 'trial' | 'active' | 'past_due' | 'suspended' | 'cancelled' = 'active',
+  meta: RequestMeta = {},
+) {
+  const orgObjectId = toObjectId(organizationId, 'organizationId')
+  const planObjectId = toObjectId(planId, 'planId')
+
+  const [org, plan] = await Promise.all([
+    OrganizationModel.findById(orgObjectId),
+    PlanModel.findById(planObjectId),
+  ])
+  if (!org) throw new AppError(404, 'Organization not found.', 'NOT_FOUND')
+  if (!plan || !plan.isActive) throw new AppError(404, 'Active plan not found.', 'NOT_FOUND')
+
+  const sub = await SubscriptionModel.findOneAndUpdate(
+    { organizationId: org._id },
+    { $set: { planId: plan._id, status, startsAt: new Date() } },
+    { upsert: true, returnDocument: 'after' },
+  )
+  org.subscriptionId = sub._id
+  await org.save()
+
+  await recordAuditLog({
+    scope: 'platform',
+    organizationId: org._id,
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.subscription_updated',
+    targetType: 'subscription',
+    targetId: sub._id.toString(),
+    metadata: { planId: plan._id.toString(), status },
+    ...meta,
+  })
+
+  return {
+    id: sub._id.toString(),
+    organizationId: org._id.toString(),
+    planId: plan._id.toString(),
+    status: sub.status,
+  }
+}
+
+export async function listPlatformInvitations(query: Record<string, unknown>) {
+  const { page, limit, skip } = parsePagination(query, {
+    allowedSortFields: ['createdAt', 'expiresAt'],
+    defaultSortBy: 'createdAt',
+  })
+
+  const filter: Record<string, unknown> = {}
+  if (typeof query.organizationId === 'string' && mongoose.Types.ObjectId.isValid(query.organizationId)) {
+    filter.organizationId = new mongoose.Types.ObjectId(query.organizationId)
+  }
+  if (typeof query.status === 'string' && ['pending', 'accepted', 'revoked', 'expired'].includes(query.status)) {
+    filter.status = query.status
+  }
+
+  const [items, total] = await Promise.all([
+    InvitationModel.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate<{ organizationId: { _id: mongoose.Types.ObjectId; name: string } }>('organizationId', 'name')
+      .lean(),
+    InvitationModel.countDocuments(filter),
+  ])
+
+  return {
+    items: items.map((inv) => ({
+      id: inv._id.toString(),
+      email: inv.email,
+      role: inv.role,
+      organizationId: inv.organizationId?._id?.toString(),
+      organizationName: inv.organizationId?.name,
+      status: inv.status,
+      expiresAt: inv.expiresAt,
+      createdAt: inv.createdAt,
+    })),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  }
+}
+

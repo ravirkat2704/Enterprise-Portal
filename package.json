@@ -1,0 +1,7 @@
+{
+  "name": "enterprise-project",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file=backend/.env scripts/dev.mjs"
+  }
+}

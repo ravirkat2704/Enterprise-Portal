@@ -1,0 +1,37 @@
+import mongoose, { Schema, type Document, type Model } from 'mongoose'
+
+export interface RefreshSessionDocument extends Document {
+  userId: mongoose.Types.ObjectId
+  tokenHash: string
+  familyId: string
+  expiresAt: Date
+  revokedAt?: Date
+  revokedReason?: string
+  replacedByTokenHash?: string
+  ipAddress?: string
+  userAgent?: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+const refreshSessionSchema = new Schema<RefreshSessionDocument>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    tokenHash: { type: String, required: true, unique: true, select: false },
+    familyId: { type: String, required: true, index: true },
+    expiresAt: { type: Date, required: true, index: true },
+    revokedAt: { type: Date },
+    revokedReason: { type: String, trim: true, maxlength: 120 },
+    replacedByTokenHash: { type: String, select: false },
+    ipAddress: { type: String, trim: true, maxlength: 64 },
+    userAgent: { type: String, trim: true, maxlength: 255 },
+  },
+  { timestamps: true },
+)
+
+refreshSessionSchema.index({ userId: 1, revokedAt: 1, expiresAt: 1 })
+
+export const RefreshSessionModel: Model<RefreshSessionDocument> =
+  mongoose.models.RefreshSession ||
+  mongoose.model<RefreshSessionDocument>('RefreshSession', refreshSessionSchema)
+

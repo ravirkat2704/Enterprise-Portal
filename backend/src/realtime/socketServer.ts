@@ -1,0 +1,154 @@
+import type { Server as HttpServer } from 'node:http'
+import { Server as SocketIOServer } from 'socket.io'
+import { createAdapter } from '@socket.io/redis-adapter'
+import { createClient, type RedisClientType } from 'redis'
+import { getAllowedOrigins } from '../config/env.js'
+import { logger } from '../config/logger.js'
+import { authenticateTokenString } from '../middleware/authenticate.js'
+import { ProjectModel } from '../models/Project.js'
+import { ProjectMemberModel } from '../models/ProjectMember.js'
+import { TaskModel } from '../models/Task.js'
+import { setRealtimeServer } from '../services/auditService.js'
+
+let redisPublisher: RedisClientType | undefined
+let redisSubscriber: RedisClientType | undefined
+
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!cookieHeader) return out
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx === -1) continue
+    const key = part.slice(0, idx).trim()
+    const val = decodeURIComponent(part.slice(idx + 1).trim())
+    if (key) out[key] = val
+  }
+  return out
+}
+
+export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
+  const allowedOrigins = getAllowedOrigins()
+  const io = new SocketIOServer(httpServer, {
+    cors: {
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, true)
+          return
+        }
+        callback(new Error('Origin not allowed by CORS.'))
+      },
+      credentials: true,
+    },
+  })
+
+  const redisUrl = process.env.REDIS_URL
+  if (redisUrl) {
+    redisPublisher = createClient({ url: redisUrl })
+    redisSubscriber = redisPublisher.duplicate()
+    const attachAdapterWhenReady = () => {
+      if (redisPublisher?.isReady && redisSubscriber?.isReady) {
+        io.adapter(createAdapter(redisPublisher, redisSubscriber))
+        logger.info('Socket.IO is using the Redis adapter for cross-instance events')
+      }
+    }
+    for (const client of [redisPublisher, redisSubscriber]) {
+      client.on('error', (error) => {
+        logger.error('Redis realtime connection error', { errorType: error.name })
+      })
+      client.on('ready', attachAdapterWhenReady)
+    }
+    void Promise.all([redisPublisher.connect(), redisSubscriber.connect()])
+      .then(attachAdapterWhenReady)
+      .catch(() => {
+        logger.warn('Redis is not ready; Socket.IO will use the local adapter until Redis reconnects')
+      })
+  }
+
+  io.use(async (socket, next) => {
+    try {
+      const authToken =
+        typeof socket.handshake.auth?.token === 'string'
+          ? socket.handshake.auth.token
+          : parseCookies(socket.handshake.headers.cookie).accessToken
+
+      if (!authToken) {
+        next(new Error('Authentication required.'))
+        return
+      }
+      const auth = await authenticateTokenString(authToken)
+      socket.data.auth = auth
+      next()
+    } catch {
+      next(new Error('Invalid authentication session.'))
+    }
+  })
+
+  io.on('connection', (socket) => {
+    const auth = socket.data.auth
+    // Always derive baseline rooms strictly from verified server auth context
+    void socket.join(`user:${auth.userId}`)
+    if (auth.organizationId) {
+      void socket.join(`org:${auth.organizationId}`)
+    }
+
+    socket.on('subscribe:project', async (projectId: unknown, ack?: (res: { ok: boolean; error?: string }) => void) => {
+      try {
+        if (typeof projectId !== 'string' || !auth.organizationId) {
+          ack?.({ ok: false, error: 'Project subscription denied.' })
+          return
+        }
+        const project = await ProjectModel.findOne({
+          _id: projectId,
+          organizationId: auth.organizationId,
+          deletedAt: { $exists: false },
+        }).lean()
+        if (!project) {
+          ack?.({ ok: false, error: 'Project not found.' })
+          return
+        }
+
+        if (auth.role !== 'admin' && !auth.isSuperadmin) {
+          const isManager = project.managerMembershipId?.toString() === auth.membershipId
+          const isMember = await ProjectMemberModel.exists({
+            organizationId: auth.organizationId,
+            projectId: project._id,
+            membershipId: auth.membershipId,
+          })
+          const hasAssignedTask = await TaskModel.exists({
+            organizationId: auth.organizationId,
+            projectId: project._id,
+            assigneeMembershipId: auth.membershipId,
+            deletedAt: { $exists: false },
+          })
+          if (!isManager && !isMember && !hasAssignedTask) {
+            ack?.({ ok: false, error: 'Forbidden.' })
+            return
+          }
+        }
+
+        await socket.join(`project:${project._id.toString()}`)
+        ack?.({ ok: true })
+      } catch {
+        ack?.({ ok: false, error: 'Subscription error.' })
+      }
+    })
+
+    socket.on('disconnect', () => {
+      logger.debug('Socket disconnected', { userId: auth.userId })
+    })
+  })
+
+  setRealtimeServer(io)
+  return io
+}
+
+
+export async function closeRealtimeConnections(): Promise<void> {
+  const clients = [redisPublisher, redisSubscriber].filter(
+    (client): client is RedisClientType => Boolean(client),
+  )
+  redisPublisher = undefined
+  redisSubscriber = undefined
+  await Promise.allSettled(clients.map((client) => client.quit()))
+}
+
