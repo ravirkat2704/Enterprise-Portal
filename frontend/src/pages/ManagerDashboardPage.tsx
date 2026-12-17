@@ -408,6 +408,7 @@ export default function ManagerDashboardPage() {
             projectName={projectName}
             memberName={memberName}
             decide={decide}
+            onOpen={(task) => setSelectedTaskId(task.id)}
           />
         )}
         {view === 'Course requests' && (
@@ -450,17 +451,61 @@ export default function ManagerDashboardPage() {
           maxWidthClass="max-w-2xl max-h-[90svh] overflow-y-auto"
           onClose={() => setSelectedTaskId(null)}
         >
-          <div className="mt-3 flex flex-wrap gap-3 text-[10px] text-muted">
-            <span>Status: {selectedTask.status.replaceAll('_', ' ')}</span>
-            <span>Priority: {selectedTask.priority}</span>
-            {selectedTask.deadline && <span>Due: {new Date(selectedTask.deadline).toLocaleDateString()}</span>}
+          <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-slate-50/80 p-3.5 text-xs sm:grid-cols-4">
+            <span>
+              <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Status</small>
+              <b className="capitalize text-[#0f172a]">{selectedTask.status.replaceAll('_', ' ')}</b>
+            </span>
+            <span>
+              <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Assignee</small>
+              <b className="text-[#0f172a]">{memberName(selectedTask.assigneeMembershipId)}</b>
+            </span>
+            <span>
+              <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Priority</small>
+              <b className="capitalize text-[#0f172a]">{selectedTask.priority}</b>
+            </span>
+            <span>
+              <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Due date</small>
+              <b className="text-[#0f172a]">
+                {selectedTask.deadline ? new Date(selectedTask.deadline).toLocaleDateString() : 'Not set'}
+              </b>
+            </span>
           </div>
+
+          {selectedTask.status === 'review' && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-[#eff6ff] px-4 py-3">
+              <span className="text-xs font-semibold text-[#1e3a8a]">
+                Ready for Manager decision — inspect posts &amp; files below.
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void decide(selectedTask.id, false)}
+                  className="sr-btn-glass rounded-xl px-3.5 py-2 text-xs font-semibold text-text disabled:opacity-50"
+                >
+                  Request changes
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void decide(selectedTask.id, true)}
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  Approve &amp; complete
+                </button>
+              </div>
+            </div>
+          )}
+
           <TaskStructurePanel
             task={selectedTask}
             candidateTasks={tasks.filter((task) => task.projectId === selectedTask.projectId)}
             members={members.map((member) => ({ membershipId: member.membershipId, fullName: member.fullName }))}
-            canManage
+            canManage={selectedTask.status !== 'completed'}
             memberName={memberName}
+            showSubmissions
+            readOnlyHistoryOnly={selectedTask.status === 'completed'}
             onChanged={() => void loadData(false)}
           />
         </CommandModal>
@@ -919,14 +964,16 @@ function ReviewQueue({
   projectName,
   memberName,
   decide,
+  onOpen,
 }: {
   tasks: TaskRecord[]
   projectName: (id: string) => string
   memberName: (id?: string) => string
   decide: (id: string, approve: boolean) => void
+  onOpen: (task: TaskRecord) => void
 }) {
   return (
-    <CommandCard title="Submissions for Review" subtitle="Approve complete work or request changes" padded>
+    <CommandCard title="Submissions for Review" subtitle="Inspect submitted posts and files, then approve or request changes" padded>
       {tasks.length ? (
         <div className="divide-y divide-border">
           {tasks.map((task) => (
@@ -934,23 +981,32 @@ function ReviewQueue({
               key={task.id}
               className="flex flex-wrap items-center gap-3 py-4 first:pt-0 last:pb-0"
             >
-              <span className="min-w-[170px] flex-1">
-                <b className="block text-xs text-text">{task.title}</b>
-                <small className="text-[10px] text-muted">
+              <button type="button" onClick={() => onOpen(task)} className="min-w-[190px] flex-1 text-left">
+                <b className="block text-xs text-[#0f172a] hover:text-[#2563eb]">{task.title}</b>
+                <small className="text-[11px] text-muted">
                   {memberName(task.assigneeMembershipId)} · {projectName(task.projectId)}
                 </small>
-              </span>
+              </button>
               <button
+                type="button"
+                onClick={() => onOpen(task)}
+                className="rounded-xl border border-border bg-white px-3 py-2 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#eff6ff]"
+              >
+                Inspect work &amp; files
+              </button>
+              <button
+                type="button"
                 onClick={() => decide(task.id, false)}
                 className="sr-btn-glass rounded-xl px-3 py-2 text-[11px] font-semibold text-text"
               >
                 Request changes
               </button>
               <button
+                type="button"
                 onClick={() => decide(task.id, true)}
-                className="rounded-xl border border-emerald-200 bg-emerald-400/15 px-3 py-2 text-[11px] font-semibold text-emerald-300 transition hover:bg-[#1a3326]"
+                className="rounded-xl bg-emerald-600 px-3.5 py-2 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
               >
-                Approve complete
+                Approve &amp; complete
               </button>
             </div>
           ))}

@@ -80,6 +80,7 @@ export default function EmployeeDashboardPage() {
   const [discussionProject, setDiscussionProject] = useState<ProjectRecord | null>(null)
   const [comment, setComment] = useState('')
   const [comments, setComments] = useState<TaskComment[]>([])
+  const [structureRefresh, setStructureRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [courses, setCourses] = useState<CourseRecord[]>([])
@@ -241,29 +242,35 @@ export default function EmployeeDashboardPage() {
     }
   }
 
-  async function addComment(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function submitWork(stagedFile?: File) {
     if (!selected) return
     const text = comment.trim()
-    if (!text) return
-    try {
-      const res = await workspaceService.addTaskComment(selected.id, text)
-      setComments((cur) => [...cur, res.comment])
-      setComment('')
-      showNotice('Comment posted.')
-    } catch (cause) {
-      showNotice(cause instanceof Error ? cause.message : 'Could not post comment.')
-    }
-  }
-
-  async function handleFileUpload(file?: File) {
-    if (!selected || !file) return
+    if (!text && !stagedFile) return
     setBusy(true)
     try {
-      const res = await workspaceService.uploadTaskAttachment(selected.id, file)
-      showNotice(`Uploaded "${res.attachment.originalName}".`)
+      if (stagedFile) {
+        await workspaceService.uploadTaskAttachment(selected.id, stagedFile)
+      }
+      if (text) {
+        const res = await workspaceService.addTaskComment(selected.id, text)
+        setComments((cur) => [...cur, res.comment])
+        setComment('')
+      }
+      let latest = selected
+      if (latest.status === 'todo' || latest.status === 'changes_requested') {
+        const inProg = await workspaceService.transitionTaskStatus(latest.id, 'in_progress')
+        latest = inProg.task
+      }
+      if (latest.status === 'in_progress') {
+        const rev = await workspaceService.transitionTaskStatus(latest.id, 'review')
+        latest = rev.task
+      }
+      setTasks((cur) => cur.map((t) => (t.id === latest.id ? latest : t)))
+      setSelected(latest)
+      setStructureRefresh((n) => n + 1)
+      showNotice('Work sent to your Manager for review.')
     } catch (cause) {
-      showNotice(cause instanceof Error ? cause.message : 'Upload failed.')
+      showNotice(cause instanceof Error ? cause.message : 'Could not send work.')
     } finally {
       setBusy(false)
     }
@@ -434,13 +441,12 @@ export default function EmployeeDashboardPage() {
             setSelected(null)
             setComments([])
           }}
-          nextAction={nextAction(tasks.find((task) => task.id === selected.id) || selected)}
-          update={changeStatus}
+          busy={busy}
           comment={comment}
           setComment={setComment}
           comments={comments}
-          addComment={addComment}
-          onUpload={handleFileUpload}
+          onSendWork={submitWork}
+          refreshToken={structureRefresh}
         />
       )}
       {discussionProject && <ProjectDiscussionPanel projectId={discussionProject.id} projectName={discussionProject.name} onClose={() => setDiscussionProject(null)} />}
@@ -1046,26 +1052,37 @@ function TaskDialog({
   candidateTasks,
   projectName,
   close,
-  nextAction,
-  update,
+  busy,
   comment,
   setComment,
   comments,
-  addComment,
-  onUpload,
+  onSendWork,
+  refreshToken,
 }: {
   task: TaskRecord
   candidateTasks: TaskRecord[]
   projectName: string
   close: () => void
-  nextAction: TaskStatus | null
-  update: (task: TaskRecord, status: TaskStatus) => void
+  busy: boolean
   comment: string
   setComment: (value: string) => void
   comments: TaskComment[]
-  addComment: (event: FormEvent<HTMLFormElement>) => void
-  onUpload: (file?: File) => void
+  onSendWork: (stagedFile?: File) => Promise<void>
+  refreshToken: number
 }) {
+  const [stagedFile, setStagedFile] = useState<File | undefined>(undefined)
+  const isCompleted = task.status === 'completed'
+  const isReview = task.status === 'review'
+  const canSend = !isCompleted && !isReview && (comment.trim().length > 0 || Boolean(stagedFile))
+
+  async function handleSend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canSend || busy) return
+    const fileToSend = stagedFile
+    await onSendWork(fileToSend)
+    setStagedFile(undefined)
+  }
+
   return (
     <CommandModal
       eyebrow={projectName}
@@ -1076,77 +1093,115 @@ function TaskDialog({
       maxWidthClass="max-w-2xl max-h-[90svh] overflow-y-auto"
       onClose={close}
     >
-      <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-surface p-3.5 text-[10px] sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-2xl border border-border bg-slate-50/80 p-3.5 text-xs sm:grid-cols-3">
         <span>
-          <small className="block text-muted">Status</small>
-          <b className="capitalize text-text">{task.status.replaceAll('_', ' ')}</b>
+          <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Status</small>
+          <b className="capitalize text-[#0f172a]">{task.status.replaceAll('_', ' ')}</b>
         </span>
         <span>
-          <small className="block text-muted">Due date</small>
-          <b className="text-text">{task.deadline ? new Date(task.deadline).toLocaleDateString() : 'Not set'}</b>
+          <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Due date</small>
+          <b className="text-[#0f172a]">{task.deadline ? new Date(task.deadline).toLocaleDateString() : 'Not set'}</b>
         </span>
         <span>
-          <small className="block text-muted">Priority</small>
-          <b className="capitalize text-text">{task.priority}</b>
+          <small className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Priority</small>
+          <b className="capitalize text-[#0f172a]">{task.priority}</b>
         </span>
       </div>
 
-      {nextAction && (
-        <button
-          onClick={() => update(task, nextAction)}
-          className="sr-btn-primary mt-4 rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
-        >
-          {nextAction === 'review' ? 'Submit work for review' : 'Start / resume task'}
-        </button>
-      )}
-
-      {task.status === 'review' && (
-        <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-400/15 p-3 text-[10px] text-emerald-300">
-          Submitted. Your Manager can approve or request changes.
-        </p>
-      )}
-
-      <section className="mt-5 border-t border-border pt-4">
-        <h3 className="text-xs font-bold text-text">Comments</h3>
-        <div className="mt-3 space-y-2">
-          {comments.map((c) => (
-            <p
-              key={c.id}
-              className="rounded-xl border border-border bg-surface p-3 text-[11px] leading-4 text-text"
-            >
-              <b className="mr-1.5 text-text">{c.authorName}:</b>
-              {c.body}
-            </p>
-          ))}
-          {comments.length === 0 && <p className="text-[11px] text-muted">No comments yet.</p>}
+      {isCompleted && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          Completed &amp; Approved{task.updatedAt ? ` on ${new Date(task.updatedAt).toLocaleDateString()}` : ''}. Showing total task history below.
         </div>
-        <form onSubmit={addComment} className="mt-3 flex gap-2">
-          <input
+      )}
+
+      {isReview && (
+        <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-800">
+          Submitted for Manager review. Your post and uploaded documents are visible to your Manager.
+        </div>
+      )}
+
+      {task.status === 'changes_requested' && task.reviewComment && (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <b className="block font-bold">Manager requested changes:</b>
+          <span className="mt-0.5 block">{task.reviewComment}</span>
+        </div>
+      )}
+
+      {!isCompleted && !isReview && (
+        <form onSubmit={(event) => void handleSend(event)} className="mt-5 space-y-3 rounded-2xl border border-border bg-slate-50/70 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-[#0f172a]">Submit Work</h3>
+            <span className="text-[10px] font-medium text-muted">Add a post or attach a file to send</span>
+          </div>
+          <textarea
             value={comment}
             onChange={(event) => setComment(event.target.value)}
             maxLength={1000}
-            placeholder="Add a comment"
-            className="sr-input h-10 min-w-0 flex-1 rounded-xl border border-border px-3 text-xs"
+            rows={3}
+            placeholder="Write your work update or submission notes..."
+            className="sr-input w-full rounded-xl border border-border p-3 text-xs"
           />
-          <button className="rounded-xl bg-primary px-4 text-[11px] font-semibold text-text transition hover:bg-slate-800">
-            Post
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <label className="sr-btn-glass inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-text">
+              <Paperclip className="size-3.5 text-primary" />
+              {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
+              <input
+                type="file"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) setStagedFile(file)
+                  event.target.value = ''
+                }}
+              />
+            </label>
+            <div className="flex items-center gap-2">
+              {stagedFile && (
+                <button
+                  type="button"
+                  onClick={() => setStagedFile(undefined)}
+                  className="rounded-lg px-2 py-1 text-[11px] font-semibold text-muted hover:bg-white hover:text-text"
+                >
+                  Clear file
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={busy || !canSend}
+                className="sr-btn-primary rounded-xl px-5 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {busy ? 'Sending…' : 'Send'}
+              </button>
+            </div>
+          </div>
         </form>
-      </section>
+      )}
 
-      <TaskStructurePanel task={task} candidateTasks={candidateTasks} canManage={false} />
+      {!isCompleted && comments.length > 0 && (
+        <section className="mt-5 rounded-2xl border border-border bg-slate-50/70 p-4">
+          <h3 className="text-xs font-bold text-[#0f172a]">Submitted Posts ({comments.length})</h3>
+          <div className="mt-2.5 space-y-2">
+            {comments.map((c) => (
+              <div key={c.id} className="rounded-xl border border-border bg-white p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <b className="text-[#0f172a]">{c.authorName}</b>
+                  <small className="text-[10px] text-muted">{new Date(c.createdAt).toLocaleString()}</small>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap leading-5 text-[#334155]">{c.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
-      <section className="mt-5 border-t border-border pt-4">
-        <label className="sr-btn-glass inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2.5 text-[11px] font-semibold text-text">
-          <Paperclip className="size-4 text-primary" />
-          Upload attachment (PDF, PNG, JPEG, WEBP, TXT, CSV, DOCX, XLSX)
-          <input
-            type="file"
-            className="sr-only"
-            onChange={(event) => void onUpload(event.target.files?.[0])}
-          />
-        </label>
-      </section>
+      <TaskStructurePanel
+        task={task}
+        candidateTasks={candidateTasks}
+        canManage={false}
+        showSubmissions={isCompleted}
+        readOnlyHistoryOnly={isCompleted}
+        refreshToken={refreshToken}
+      />
     </CommandModal>
   )
 }

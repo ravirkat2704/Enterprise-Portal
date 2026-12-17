@@ -10,6 +10,7 @@ import {
   assertTaskReadableByActor,
   getTaskHistory,
   getTaskRelationships,
+  listTaskAttachments,
   listTaskComments,
   softDeleteTask,
   transitionTaskStatus,
@@ -200,6 +201,14 @@ router.post(
       },
     )
     response.status(201).json({ comment })
+  }),
+)
+
+router.get(
+  '/:taskId/attachments',
+  asyncHandler(async (request, response) => {
+    const items = await listTaskAttachments(request.auth!, String(request.params.taskId))
+    response.json({ items })
   }),
 )
 

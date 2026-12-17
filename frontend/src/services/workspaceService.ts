@@ -128,6 +128,15 @@ export type TaskComment = {
   createdAt: string
 }
 
+export type TaskAttachmentRecord = {
+  id: string
+  taskId: string
+  originalName: string
+  mimeType: string
+  sizeBytes: number
+  createdAt?: string
+}
+
 export type ProjectDiscussionMessage = {
   id: string
   projectId: string
@@ -463,6 +472,8 @@ export const workspaceService = {
       method: 'POST',
       body: { body },
     }),
+  taskAttachments: (taskId: string) =>
+    apiRequest<{ items: TaskAttachmentRecord[] }>(`/tasks/${encodeURIComponent(taskId)}/attachments`),
   uploadTaskAttachment: (taskId: string, file: File) => {
     const formData = new FormData()
     formData.append('file', file)

@@ -16,10 +16,11 @@ router.get(
       request.auth!,
       String(request.params.attachmentId),
     )
+    const inline = request.query.inline === 'true' || request.query.inline === '1'
     response.setHeader('Content-Type', file.mimeType)
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="${file.originalName.replace(/"/g, '')}"`,
+      `${inline ? 'inline' : 'attachment'}; filename="${file.originalName.replace(/"/g, '')}"`,
     )
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.send(file.buffer)

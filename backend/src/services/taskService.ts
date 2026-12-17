@@ -776,6 +776,26 @@ export async function listTaskComments(actor: AuthContext, taskId: string) {
   }))
 }
 
+export async function listTaskAttachments(actor: AuthContext, taskId: string) {
+  const { task } = await assertTaskReadableByActor(actor, taskId)
+  const items = await AttachmentModel.find({
+    taskId: task._id,
+    deletedAt: { $exists: false },
+  })
+    .sort({ createdAt: -1 })
+    .lean()
+
+  return items.map((item) => ({
+    id: item._id.toString(),
+    taskId: task._id.toString(),
+    originalName: item.originalName,
+    mimeType: item.mimeType,
+    sizeBytes: item.sizeBytes,
+    scanStatus: item.scanStatus,
+    createdAt: item.createdAt,
+  }))
+}
+
 export async function uploadTaskAttachment(
   actor: AuthContext,
   taskId: string,
