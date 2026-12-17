@@ -76,16 +76,22 @@ async function tryRefreshSession(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const csrfToken = await getCsrfToken()
-        const response = await fetchApi(`${API_URL}/auth/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrfToken,
-          },
-          body: JSON.stringify({}),
-        })
+        const sendRefresh = async (forceCsrf: boolean) => {
+          const csrfToken = await getCsrfToken(forceCsrf)
+          return fetchApi(`${API_URL}/auth/refresh`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': csrfToken,
+            },
+            body: JSON.stringify({}),
+          })
+        }
+        let response = await sendRefresh(false)
+        if (response.status === 403) {
+          response = await sendRefresh(true)
+        }
         return response.ok
       } catch {
         return false
@@ -147,7 +153,11 @@ export async function apiRequest<T>(
     }
   }
 
-  if (response.status === 401 && !options.skipAuthRefresh && !path.startsWith('/auth/')) {
+  if (
+    response.status === 401 &&
+    !options.skipAuthRefresh &&
+    (!path.startsWith('/auth/') || path === '/auth/me')
+  ) {
     const refreshed = await tryRefreshSession()
     if (refreshed) {
       response = await perform(false)
