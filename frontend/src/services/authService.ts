@@ -119,4 +119,16 @@ export const authService = {
       skipAuthRefresh: true,
     })
   },
+  updateProfile(input: {
+    firstName?: string
+    lastName?: string
+    phone?: string
+    designation?: string
+    avatarUrl?: string
+  }) {
+    return apiRequest<{ user: AuthUser }>('/auth/profile', {
+      method: 'PATCH',
+      body: input,
+    })
+  },
 }

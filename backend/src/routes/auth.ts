@@ -2,6 +2,8 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth, toPublicAuthUser } from '../middleware/authenticate.js'
 import { csrfProtection, issueCsrfToken } from '../middleware/csrf.js'
+import { MembershipModel } from '../models/Membership.js'
+import { UserModel } from '../models/User.js'
 import { authRateLimiter, otpRateLimiter } from '../middleware/rateLimiters.js'
 import { validateBody } from '../middleware/validate.js'
 import {
@@ -162,9 +164,66 @@ router.post(
   }),
 )
 
+const updateAccountProfileSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(60).optional(),
+    lastName: z.string().trim().max(60).optional(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, 'Phone number must be exactly 10 digits.')
+      .or(z.literal(''))
+      .optional(),
+    designation: z.string().trim().max(80).optional(),
+    avatarUrl: z
+      .string()
+      .trim()
+      .max(150000)
+      .refine(
+        (val) => val === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(val),
+        'Profile image must be a valid PNG, JPEG, or WEBP image.',
+      )
+      .optional(),
+  })
+  .strict()
+
 router.get('/me', requireAuth, (request, response) => {
   response.json({ user: toPublicAuthUser(request.auth!) })
 })
+
+router.patch(
+  '/profile',
+  requireAuth,
+  validateBody(updateAccountProfileSchema),
+  asyncHandler(async (request, response) => {
+    const user = await UserModel.findById(request.auth!.userId)
+    if (!user) {
+      response.status(404).json({ message: 'User not found.' })
+      return
+    }
+    const { firstName, lastName, phone, designation, avatarUrl } = request.body
+    if (firstName !== undefined) user.firstName = firstName
+    if (lastName !== undefined) user.lastName = lastName
+    if (firstName !== undefined || lastName !== undefined) {
+      user.fullName = `${user.firstName} ${user.lastName}`.trim()
+    }
+    if (phone !== undefined) user.phone = phone || undefined
+    if (avatarUrl !== undefined) user.avatarUrl = avatarUrl || undefined
+    await user.save()
+
+    if (designation !== undefined && request.auth!.membership) {
+      await MembershipModel.updateOne(
+        { _id: request.auth!.membership._id },
+        { $set: { designation: designation || undefined } },
+      )
+      request.auth!.membership.designation = designation || undefined
+    }
+
+    request.auth!.user = user
+    request.auth!.fullName = user.fullName
+    response.json({ user: toPublicAuthUser(request.auth!) })
+  }),
+)
 
 router.post(
   '/logout',

@@ -25,7 +25,21 @@ const profileUpdateSchema = z
   .object({
     firstName: z.string().trim().min(1).max(60).optional(),
     lastName: z.string().trim().max(60).optional(),
-    phone: z.string().trim().max(32).optional(),
+    phone: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, 'Phone number must be exactly 10 digits.')
+      .or(z.literal(''))
+      .optional(),
+    avatarUrl: z
+      .string()
+      .trim()
+      .max(150000)
+      .refine(
+        (val) => val === '' || /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(val),
+        'Profile image must be a valid PNG, JPEG, or WEBP image.',
+      )
+      .optional(),
     alternateEmail: z.string().trim().toLowerCase().email().max(254).optional(),
     address: z.string().trim().max(250).optional(),
     city: z.string().trim().max(80).optional(),
@@ -195,6 +209,7 @@ router.get(
         lastName: user.lastName,
         email: user.email,
         phone: user.phone,
+        avatarUrl: user.avatarUrl,
         alternateEmail: user.alternateEmail,
         address: user.address,
         city: user.city,
@@ -215,14 +230,15 @@ router.patch(
     const user = await UserModel.findById(request.auth!.userId)
     if (!user) throw new AppError(404, 'Profile not found.', 'NOT_FOUND')
 
-    const { firstName, lastName, phone, alternateEmail, address, city, state, postalCode } =
+    const { firstName, lastName, phone, avatarUrl, alternateEmail, address, city, state, postalCode } =
       request.body
     if (firstName !== undefined) user.firstName = firstName
     if (lastName !== undefined) user.lastName = lastName
     if (firstName !== undefined || lastName !== undefined) {
       user.fullName = `${user.firstName} ${user.lastName}`.trim()
     }
-    if (phone !== undefined) user.phone = phone
+    if (phone !== undefined) user.phone = phone || undefined
+    if (avatarUrl !== undefined) user.avatarUrl = avatarUrl || undefined
     if (alternateEmail !== undefined) user.alternateEmail = alternateEmail
     if (address !== undefined) user.address = address
     if (city !== undefined) user.city = city
@@ -238,6 +254,7 @@ router.patch(
         lastName: user.lastName,
         email: user.email,
         phone: user.phone,
+        avatarUrl: user.avatarUrl,
         alternateEmail: user.alternateEmail,
         address: user.address,
         city: user.city,

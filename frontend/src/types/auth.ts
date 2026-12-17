@@ -3,10 +3,15 @@ export type UserRole = 'admin' | 'manager' | 'employee' | 'superadmin'
 export interface AuthUser {
   id: string
   fullName: string
+  firstName?: string
+  lastName?: string
   email: string
   role: UserRole
   organizationId?: string
+  membershipId?: string
   designation?: string
+  phone?: string
+  avatarUrl?: string
   courseDomains?: import('./courses').CourseDomain[]
 }
 

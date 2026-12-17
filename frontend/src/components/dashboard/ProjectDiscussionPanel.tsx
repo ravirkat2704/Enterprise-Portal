@@ -1,21 +1,25 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { MessageCircle, Send } from 'lucide-react'
 import { subscribeToProjectRoom, subscribeToRealtime } from '../../lib/realtime'
+import type { AuthUser } from '../../types/auth'
 import { workspaceService, type ProjectDiscussionMessage } from '../../services/workspaceService'
 
 export function ProjectDiscussionPanel({
   projectId,
   projectName,
+  currentUser,
   onClose,
 }: {
   projectId: string
   projectName: string
+  currentUser?: AuthUser | null
   onClose: () => void
 }) {
   const [messages, setMessages] = useState<ProjectDiscussionMessage[]>([])
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -32,11 +36,19 @@ export function ProjectDiscussionPanel({
     subscribeToProjectRoom(projectId)
     return subscribeToRealtime({
       onWorkspaceEvent: (event, payload) => {
-        const messageProjectId = (payload as { projectId?: string } | null)?.projectId
-        if (event === 'discussion:message' && messageProjectId === projectId) void refresh()
+        if (event !== 'discussion:message' || !payload || typeof payload !== 'object') return
+        const incoming = payload as ProjectDiscussionMessage
+        if (incoming.projectId !== projectId) return
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]))
       },
     })
   }, [projectId, refresh])
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight
+    }
+  }, [messages.length])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -44,9 +56,10 @@ export function ProjectDiscussionPanel({
     if (!nextBody) return
     setBusy(true)
     try {
-      await workspaceService.postProjectDiscussion(projectId, nextBody)
+      const created = await workspaceService.postProjectDiscussion(projectId, nextBody)
       setBody('')
-      await refresh()
+      setMessages((prev) => (prev.some((m) => m.id === created.message.id) ? prev : [...prev, created.message]))
+      setError('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not post your message.')
     } finally {
@@ -55,36 +68,125 @@ export function ProjectDiscussionPanel({
   }
 
   return (
-    <section className="fixed inset-x-3 bottom-3 z-50 flex max-h-[min(78vh,680px)] flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-2xl sm:inset-x-auto sm:right-6 sm:w-[min(440px,calc(100vw-3rem))]">
-      <header className="flex items-center justify-between gap-3 border-b border-border bg-slate-50 px-4 py-3">
+    <section className="fixed inset-x-3 bottom-3 z-50 flex max-h-[min(78vh,680px)] flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-2xl sm:inset-x-auto sm:right-6 sm:w-[min(460px,calc(100vw-3rem))]">
+      <header className="flex items-center justify-between gap-3 border-b border-border bg-gradient-to-r from-[#09152b] via-[#1d4ed8] to-[#2563eb] px-4 py-3 text-white">
         <div className="flex min-w-0 items-center gap-2">
-          <MessageCircle className="size-4 shrink-0 text-primary" />
+          <MessageCircle className="size-4 shrink-0 text-sky-200" />
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-text">Project discussion</h2>
-            <p className="truncate text-[11px] text-muted">{projectName}</p>
+            <h2 className="truncate text-sm font-semibold">Project discussion</h2>
+            <p className="truncate text-[11px] text-sky-100/85">{projectName} · Live</p>
           </div>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close discussion" className="rounded-lg px-2 py-1 text-sm text-muted hover:bg-slate-200">×</button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close discussion"
+          className="rounded-lg px-2 py-1 text-sm text-sky-100 transition hover:bg-white/15 hover:text-white"
+        >
+          ×
+        </button>
       </header>
-      <div className="min-h-32 flex-1 space-y-3 overflow-y-auto p-4">
-        {messages.map((message) => (
-          <article key={message.id} className="rounded-xl bg-slate-50 px-3 py-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <b className="truncate text-xs text-text">{message.authorName}</b>
-              <time className="shrink-0 text-[10px] text-muted">{new Date(message.createdAt).toLocaleString()}</time>
+
+      <div ref={listRef} className="min-h-40 flex-1 space-y-3 overflow-y-auto bg-slate-50/60 p-4">
+        {messages.map((message) => {
+          const isMine = Boolean(
+            (currentUser?.membershipId && message.authorMembershipId === currentUser.membershipId) ||
+              (currentUser?.fullName && message.authorName === currentUser.fullName),
+          )
+          const roleLabel = message.authorDesignation
+            ? `${message.authorRole ? `${message.authorRole} · ` : ''}${message.authorDesignation}`
+            : message.authorRole || (isMine ? currentUser?.designation || currentUser?.role : 'Member')
+          const initials = message.authorName
+            .split(' ')
+            .map((part) => part[0])
+            .slice(0, 2)
+            .join('')
+            .toUpperCase()
+
+          return (
+            <div key={message.id} className={`flex items-end gap-2 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+              {message.authorAvatarUrl ? (
+                <img
+                  src={message.authorAvatarUrl}
+                  alt={message.authorName}
+                  className="size-7 shrink-0 rounded-full object-cover ring-1 ring-border"
+                />
+              ) : (
+                <span
+                  className={
+                    'grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-bold ' +
+                    (isMine ? 'bg-[#1d4ed8] text-white' : 'bg-slate-200 text-[#0f172a]')
+                  }
+                >
+                  {initials || 'U'}
+                </span>
+              )}
+
+              <article
+                className={
+                  'max-w-[78%] rounded-2xl px-3.5 py-2.5 shadow-xs ' +
+                  (isMine
+                    ? 'rounded-br-sm bg-gradient-to-br from-[#1d4ed8] to-[#2563eb] text-white'
+                    : 'rounded-bl-sm border border-border bg-white text-[#0f172a]')
+                }
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <b className="text-[11px] font-bold">{isMine ? 'You' : message.authorName}</b>
+                  {roleLabel && (
+                    <span
+                      className={
+                        'rounded-full px-2 py-0.5 text-[9px] font-semibold capitalize ' +
+                        (isMine ? 'bg-white/20 text-sky-100' : 'bg-[#eff6ff] text-[#1d4ed8]')
+                      }
+                    >
+                      {roleLabel}
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={
+                    'mt-1 whitespace-pre-wrap break-words text-xs leading-5 ' +
+                    (isMine ? 'text-white' : 'text-[#334155]')
+                  }
+                >
+                  {message.body}
+                </p>
+                <time
+                  className={
+                    'mt-1 block text-right text-[9px] tabular-nums ' +
+                    (isMine ? 'text-sky-100/80' : 'text-muted')
+                  }
+                >
+                  {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </time>
+              </article>
             </div>
-            <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-slate-700">{message.body}</p>
-          </article>
-        ))}
-        {!messages.length && !error && <p className="py-10 text-center text-xs text-muted">Start the conversation with your project team.</p>}
+          )
+        })}
+        {!messages.length && !error && (
+          <p className="py-10 text-center text-xs text-muted">Start the conversation with your project team.</p>
+        )}
         {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
       </div>
-      <form onSubmit={(event) => void submit(event)} className="border-t border-border p-3">
+
+      <form onSubmit={(event) => void submit(event)} className="border-t border-border bg-white p-3">
         <label className="sr-only" htmlFor="project-discussion-message">Message</label>
-        <textarea id="project-discussion-message" value={body} onChange={(event) => setBody(event.target.value)} maxLength={4000} rows={3} placeholder="Write a message to the project team…" className="sr-input w-full resize-none rounded-xl border border-border p-3 text-xs" />
+        <textarea
+          id="project-discussion-message"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          maxLength={4000}
+          rows={2}
+          placeholder="Write a message to the project team…"
+          className="sr-input w-full resize-none rounded-xl border border-border p-3 text-xs"
+        />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[10px] text-muted">Messages are visible to project members.</span>
-          <button type="submit" disabled={busy || !body.trim()} className="sr-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-text disabled:opacity-50">
+          <span className="text-[10px] text-muted">Real-time chat for project members</span>
+          <button
+            type="submit"
+            disabled={busy || !body.trim()}
+            className="sr-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+          >
             <Send className="size-3.5" /> Send
           </button>
         </div>

@@ -41,7 +41,16 @@ export function MeridianMark({ className = 'size-4' }: { className?: string }) {
   )
 }
 
-function AvatarBadge({ name }: { name: string }) {
+function AvatarBadge({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
+  if (avatarUrl) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className="size-8 shrink-0 rounded-full object-cover ring-2 ring-[#60a5fa]/45 shadow-sm"
+      />
+    )
+  }
   const letters =
     name
       .trim()
@@ -52,7 +61,7 @@ function AvatarBadge({ name }: { name: string }) {
       .join('')
       .toUpperCase() || 'U'
   return (
-    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#3b82f6] via-[#60a5fa] to-[#f59e0b] text-xs font-bold text-white shadow-sm">
+    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#1d4ed8] via-[#2563eb] to-[#38bdf8] text-xs font-bold text-white shadow-sm">
       {letters}
     </span>
   )
@@ -385,7 +394,7 @@ export function CommandShell<T extends string>({
             (isCollapsed ? 'flex-col gap-2' : 'gap-2.5')
           }
         >
-          <AvatarBadge name={user?.fullName || fallbackUserLabel} />
+          <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
           {!isCollapsed && (
             <div className="min-w-0 flex-1">
               <b className="block truncate text-xs font-semibold text-white">
@@ -629,7 +638,7 @@ export function CommandShell<T extends string>({
               aria-expanded={accountMenuOpen}
               className="rounded-full transition hover:opacity-90"
             >
-              <AvatarBadge name={user?.fullName || fallbackUserLabel} />
+              <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
             </button>
 
             {accountMenuOpen && (
@@ -1002,8 +1011,8 @@ export function CommandEmptyBlock({ text }: { text: string }) {
   return <div className="p-10 text-center text-xs text-[#64748b]">{text}</div>
 }
 
-export function CommandAvatar({ name }: { name: string }) {
-  return <AvatarBadge name={name} />
+export function CommandAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
+  return <AvatarBadge name={name} avatarUrl={avatarUrl} />
 }
 
 function LiveClock() {

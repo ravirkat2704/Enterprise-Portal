@@ -1,5 +1,7 @@
 import type { AuthContext } from '../types/express.js'
 import { DiscussionMessageModel } from '../models/DiscussionMessage.js'
+import { MembershipModel } from '../models/Membership.js'
+import { UserModel } from '../models/User.js'
 import { emitProjectEvent, recordActivityEvent, recordAuditLog } from './auditService.js'
 import { assertProjectReadableByActor } from './projectService.js'
 import { sanitizePlainText } from '../utils/sanitize.js'
@@ -23,15 +25,45 @@ export async function listProjectDiscussion(
     DiscussionMessageModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     DiscussionMessageModel.countDocuments(filter),
   ])
+  const membershipIds = [...new Set(messages.map((m) => m.authorMembershipId.toString()))]
+  const memberships = membershipIds.length
+    ? await MembershipModel.find({ _id: { $in: membershipIds } })
+        .select('_id userId role designation')
+        .lean()
+    : []
+  const userIds = [...new Set(memberships.map((m) => m.userId.toString()))]
+  const users = userIds.length
+    ? await UserModel.find({ _id: { $in: userIds } })
+        .select('_id avatarUrl')
+        .lean()
+    : []
+  const userMap = new Map(users.map((u) => [u._id.toString(), u.avatarUrl]))
+  const memberMap = new Map(
+    memberships.map((m) => [
+      m._id.toString(),
+      {
+        role: m.role,
+        designation: m.designation,
+        avatarUrl: userMap.get(m.userId.toString()),
+      },
+    ]),
+  )
+
   return {
-    items: messages.reverse().map((message) => ({
-      id: message._id.toString(),
-      projectId: message.projectId.toString(),
-      authorMembershipId: message.authorMembershipId.toString(),
-      authorName: message.authorName,
-      body: message.body,
-      createdAt: message.createdAt,
-    })),
+    items: messages.reverse().map((message) => {
+      const meta = memberMap.get(message.authorMembershipId.toString())
+      return {
+        id: message._id.toString(),
+        projectId: message.projectId.toString(),
+        authorMembershipId: message.authorMembershipId.toString(),
+        authorName: message.authorName,
+        authorRole: meta?.role,
+        authorDesignation: meta?.designation,
+        authorAvatarUrl: meta?.avatarUrl,
+        body: message.body,
+        createdAt: message.createdAt,
+      }
+    }),
     pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   }
 }
@@ -59,6 +91,9 @@ export async function createProjectDiscussionMessage(
     projectId: message.projectId.toString(),
     authorMembershipId: message.authorMembershipId.toString(),
     authorName: message.authorName,
+    authorRole: actor.role,
+    authorDesignation: actor.membership?.designation,
+    authorAvatarUrl: actor.user?.avatarUrl,
     body: message.body,
     createdAt: message.createdAt,
   }

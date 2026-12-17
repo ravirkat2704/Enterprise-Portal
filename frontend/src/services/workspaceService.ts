@@ -142,6 +142,9 @@ export type ProjectDiscussionMessage = {
   projectId: string
   authorMembershipId: string
   authorName: string
+  authorRole?: string
+  authorDesignation?: string
+  authorAvatarUrl?: string
   body: string
   createdAt: string
 }
@@ -174,6 +177,7 @@ export type EmployeeProfile = {
   lastName: string
   email: string
   phone?: string
+  avatarUrl?: string
   alternateEmail?: string
   address?: string
   city?: string

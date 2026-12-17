@@ -12,10 +12,15 @@ import { AppError } from '../utils/errors.js'
 export interface PublicAuthUserDto {
   id: string
   fullName: string
+  firstName?: string
+  lastName?: string
   email: string
   role: 'superadmin' | 'admin' | 'manager' | 'employee'
   organizationId?: string
+  membershipId?: string
   designation?: string
+  phone?: string
+  avatarUrl?: string
   courseDomains?: string[]
 }
 
@@ -23,10 +28,15 @@ export function toPublicAuthUser(auth: AuthContext): PublicAuthUserDto {
   return {
     id: auth.userId,
     fullName: auth.fullName,
+    ...(auth.user?.firstName ? { firstName: auth.user.firstName } : {}),
+    ...(auth.user?.lastName !== undefined ? { lastName: auth.user.lastName } : {}),
     email: auth.email,
     role: auth.role,
     ...(auth.organizationId ? { organizationId: auth.organizationId } : {}),
+    ...(auth.membership?._id ? { membershipId: auth.membership._id.toString() } : {}),
     ...(auth.membership?.designation ? { designation: auth.membership.designation } : {}),
+    ...(auth.user?.phone ? { phone: auth.user.phone } : {}),
+    ...(auth.user?.avatarUrl ? { avatarUrl: auth.user.avatarUrl } : {}),
     ...(auth.membership?.role === 'manager' ? { courseDomains: auth.membership.courseDomains ?? [] } : {}),
   }
 }

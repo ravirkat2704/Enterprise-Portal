@@ -30,6 +30,7 @@ import {
   ReportExportCard,
 } from '../components/dashboard/CommandPrimitives'
 import { GlassBarChart, GlassDonutChart } from '../components/dashboard/DashboardCharts'
+import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
 import { KanbanBoard } from '../components/dashboard/KanbanBoard'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -428,7 +429,16 @@ export default function EmployeeDashboardPage() {
           <Reports metrics={metrics} tasks={tasks} onExport={handleExport} />
         )}
         {view === 'My profile' && (
-          <MyProfile profile={profile} user={user} busy={busy} onSave={handleSaveProfile} />
+          <div className="space-y-5">
+            <AccountProfileCard
+              user={user}
+              onUpdated={setUser}
+              onNotice={showNotice}
+              title="Profile Photo & Account"
+              subtitle="Upload your profile image, 10-digit phone number, and designation"
+            />
+            <MyProfile profile={profile} user={user} busy={busy} onSave={handleSaveProfile} />
+          </div>
         )}
       </CommandShell>
 
@@ -449,7 +459,14 @@ export default function EmployeeDashboardPage() {
           refreshToken={structureRefresh}
         />
       )}
-      {discussionProject && <ProjectDiscussionPanel projectId={discussionProject.id} projectName={discussionProject.name} onClose={() => setDiscussionProject(null)} />}
+      {discussionProject && (
+        <ProjectDiscussionPanel
+          projectId={discussionProject.id}
+          projectName={discussionProject.name}
+          currentUser={user}
+          onClose={() => setDiscussionProject(null)}
+        />
+      )}
     </>
   )
 }
@@ -1020,11 +1037,18 @@ function MyProfile({
             />
           </label>
           <label className="text-[11px] font-semibold text-text">
-            Phone
+            Phone (10 digits only)
             <input
               name="phone"
-              defaultValue={profile?.phone ?? ''}
-              className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              defaultValue={(profile?.phone ?? '').replace(/\D/g, '').slice(0, 10)}
+              inputMode="numeric"
+              maxLength={10}
+              pattern="\d{10}"
+              title="Enter a 10-digit phone number"
+              onInput={(event) => {
+                event.currentTarget.value = event.currentTarget.value.replace(/\D/g, '').slice(0, 10)
+              }}
+              className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs tabular-nums"
             />
           </label>
           <label className="text-[11px] font-semibold text-text">

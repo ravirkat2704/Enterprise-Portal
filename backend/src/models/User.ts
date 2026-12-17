@@ -17,6 +17,7 @@ export interface UserDocument extends Document {
   state?: string
   postalCode?: string
   profileImageKey?: string
+  avatarUrl?: string
   accountStatus: AccountStatus
   statusReason?: string
   restrictedAt?: Date
@@ -43,6 +44,7 @@ const userSchema = new Schema<UserDocument>(
     state: { type: String, trim: true, maxlength: 80 },
     postalCode: { type: String, trim: true, maxlength: 24 },
     profileImageKey: { type: String, trim: true, maxlength: 255, select: false },
+    avatarUrl: { type: String, trim: true, maxlength: 150000 },
     accountStatus: {
       type: String,
       enum: ['active', 'restricted', 'blocked', 'suspended', 'deleted'],

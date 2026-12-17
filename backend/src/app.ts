@@ -37,7 +37,7 @@ export function createApp(): Express {
       credentials: true,
     }),
   )
-  app.use(express.json({ limit: '10kb' }))
+  app.use(express.json({ limit: '256kb' }))
   app.use(cookieParser())
   app.use(requestContext)
 

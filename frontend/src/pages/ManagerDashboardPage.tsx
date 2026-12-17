@@ -16,6 +16,7 @@ import {
   Paperclip,
   Plus,
   Search,
+  UserRound,
   Users,
 } from 'lucide-react'
 import {
@@ -33,6 +34,7 @@ import {
   ReportExportCard,
 } from '../components/dashboard/CommandPrimitives'
 import { GlassBarChart, GlassDonutChart } from '../components/dashboard/DashboardCharts'
+import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -63,6 +65,7 @@ type View =
   | 'Course requests'
   | 'Reports'
   | 'Activity'
+  | 'My profile'
 
 type DirectReport = {
   membershipId: string
@@ -83,6 +86,7 @@ const menu: { name: View; label: string; shortLabel: string; icon: typeof Layout
   { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', icon: GraduationCap },
   { name: 'Reports', label: 'Performance Reports', shortLabel: 'Reports', icon: FileBarChart2 },
   { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', icon: Activity },
+  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', icon: UserRound },
 ]
 
 const primaryMobileTabs: View[] = ['Overview', 'Tasks', 'Review queue', 'Course requests']
@@ -429,6 +433,15 @@ export default function ManagerDashboardPage() {
           />
         )}
         {view === 'Activity' && <ActivityFeed activity={activity} />}
+        {view === 'My profile' && (
+          <AccountProfileCard
+            user={user}
+            onUpdated={setUser}
+            onNotice={announce}
+            title="Manager Profile"
+            subtitle="Upload your profile image, 10-digit phone number, and designation"
+          />
+        )}
       </CommandShell>
 
       {dialog && (
@@ -519,6 +532,7 @@ export default function ManagerDashboardPage() {
         <ProjectDiscussionPanel
           projectId={discussionProject.id}
           projectName={discussionProject.name}
+          currentUser={user}
           onClose={() => setDiscussionProject(null)}
         />
       )}

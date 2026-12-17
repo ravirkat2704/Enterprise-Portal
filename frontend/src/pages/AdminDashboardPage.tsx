@@ -42,6 +42,7 @@ import {
   GlassDonutChart,
 } from '../components/dashboard/DashboardCharts'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
+import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -663,7 +664,16 @@ export default function AdminDashboardPage() {
         )}
         {section === 'Reports' && <AdminReports busy={busy} onExport={handleExport} />}
         {section === 'Organization Settings' && (
-          <OrgSettings settings={orgSettings} busy={busy} onSubmit={handleUpdateSettings} />
+          <div className="space-y-5">
+            <AccountProfileCard
+              user={user}
+              onUpdated={setUser}
+              onNotice={showNotice}
+              title="Admin Profile"
+              subtitle="Upload your profile image, 10-digit phone number, and designation"
+            />
+            <OrgSettings settings={orgSettings} busy={busy} onSubmit={handleUpdateSettings} />
+          </div>
         )}
         {section === 'Activity' && <AdminActivity activity={activity} />}
       </CommandShell>
@@ -721,6 +731,7 @@ export default function AdminDashboardPage() {
         <ProjectDiscussionPanel
           projectId={discussionProject.id}
           projectName={discussionProject.name}
+          currentUser={user}
           onClose={() => setDiscussionProject(null)}
         />
       )}
