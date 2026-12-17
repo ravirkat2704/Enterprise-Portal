@@ -1,9 +1,23 @@
 import { randomUUID } from 'node:crypto'
-import { Document as DocxDocument, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from 'docx'
+import {
+  Document as DocxDocument,
+  ExternalHyperlink,
+  Packer,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+} from 'docx'
 import ExcelJS from 'exceljs'
 import mongoose from 'mongoose'
 import PDFDocument from 'pdfkit'
+import { getEnv } from '../config/env.js'
+import { AttachmentModel } from '../models/Attachment.js'
 import { ExportJobModel, type ExportFormat } from '../models/ExportJob.js'
+import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
 import { ProjectModel } from '../models/Project.js'
 import { TaskModel } from '../models/Task.js'
@@ -30,11 +44,53 @@ const MIME_BY_FORMAT: Record<ExportFormat, { mime: string; ext: string }> = {
   TXT: { mime: 'text/plain; charset=utf-8', ext: 'txt' },
 }
 
+interface ReportLink {
+  label: string
+  url: string
+}
+
+type ReportCell = string | { text: string; links?: ReportLink[] }
+
 interface ReportTableData {
   title: string
   headers: string[]
-  rows: string[][]
+  rows: ReportCell[][]
   summary?: Array<{ label: string; value: string }>
+}
+
+function cellText(cell: ReportCell): string {
+  if (typeof cell === 'string') return cell
+  if (!cell.links?.length) return cell.text
+  return [cell.text, ...cell.links.map((l) => `${l.label}: ${l.url}`)].filter(Boolean).join(' | ')
+}
+
+function cellLinks(cell: ReportCell): ReportLink[] {
+  return typeof cell === 'string' ? [] : cell.links ?? []
+}
+
+function formatDateShort(date?: Date): string {
+  return date ? date.toISOString().slice(0, 10) : '—'
+}
+
+async function resolveMembershipNames(membershipIds: Array<mongoose.Types.ObjectId | undefined>) {
+  const uniqueIds = [...new Set(membershipIds.filter(Boolean).map((id) => id!.toString()))]
+  if (!uniqueIds.length) return new Map<string, string>()
+  const memberships = await MembershipModel.find({ _id: { $in: uniqueIds } })
+    .select('_id userId role designation')
+    .lean()
+  const userIds = [...new Set(memberships.map((m) => m.userId.toString()))]
+  const users = userIds.length
+    ? await UserModel.find({ _id: { $in: userIds } })
+        .select('_id fullName')
+        .lean()
+    : []
+  const userMap = new Map(users.map((u) => [u._id.toString(), u.fullName]))
+  return new Map(
+    memberships.map((m) => [
+      m._id.toString(),
+      userMap.get(m.userId.toString()) || m.role,
+    ]),
+  )
 }
 
 function parseReportFilters(filters: { from?: string; to?: string } = {}) {
@@ -157,6 +213,8 @@ async function gatherReportData(
   }
 
   const orgObjectId = toObjectId(organizationId ?? '', 'organizationId')
+  const frontendOrigin = getEnv().FRONTEND_URL.replace(/\/+$/, '')
+
   if (reportType === 'projects') {
     const filter: Record<string, unknown> = {
       organizationId: orgObjectId,
@@ -167,19 +225,57 @@ async function gatherReportData(
       filter.managerMembershipId = actor.membership._id
     }
     const projects = await ProjectModel.find(filter).sort({ createdAt: -1 }).limit(500).lean()
+    const projectIds = projects.map((p) => p._id)
+    const attachments = projectIds.length
+      ? await AttachmentModel.find({
+          organizationId: orgObjectId,
+          projectId: { $in: projectIds },
+          taskId: { $exists: false },
+          deletedAt: { $exists: false },
+        })
+          .sort({ createdAt: -1 })
+          .lean()
+      : []
+
+    const nameMap = await resolveMembershipNames([
+      ...projects.map((p) => p.managerMembershipId),
+      ...attachments.map((a) => a.uploaderMembershipId),
+    ])
+
+    const attByProject = new Map<string, typeof attachments>()
+    for (const att of attachments) {
+      const pid = att.projectId.toString()
+      const list = attByProject.get(pid) ?? []
+      list.push(att)
+      attByProject.set(pid, list)
+    }
+
     return {
       title: 'Organization Projects Report',
-      headers: ['ID', 'Project Name', 'Priority', 'Status', 'End Date'],
-      rows: projects.map((p) => [
-        p._id.toString(),
-        p.name,
-        p.priority,
-        p.status,
-        p.endDate ? p.endDate.toISOString() : '',
-      ]),
+      headers: ['Project Name', 'Manager', 'Priority', 'Status', 'Due Date', 'Documents & Uploaded By'],
+      rows: projects.map((p) => {
+        const docs = attByProject.get(p._id.toString()) ?? []
+        const docCell: ReportCell = docs.length
+          ? {
+              text: '',
+              links: docs.map((d) => ({
+                label: `${d.originalName} (by ${nameMap.get(d.uploaderMembershipId.toString()) ?? 'Member'})`,
+                url: `${frontendOrigin}/api/attachments/${d._id.toString()}/download?inline=true`,
+              })),
+            }
+          : 'None'
+        return [
+          p.name,
+          p.managerMembershipId ? (nameMap.get(p.managerMembershipId.toString()) ?? 'Unassigned') : 'Unassigned',
+          p.priority,
+          p.status,
+          formatDateShort(p.endDate),
+          docCell,
+        ]
+      }),
       summary: summarizeTaskMetrics(await TaskModel.find({
         organizationId: orgObjectId,
-        projectId: { $in: projects.map((project) => project._id) },
+        projectId: { $in: projectIds },
         deletedAt: { $exists: false },
         ...(hasDateFilter ? { createdAt: dateFilter } : {}),
       }).select('status deadline completedAt cancelledAt').lean(), endOfWindow),
@@ -205,20 +301,86 @@ async function gatherReportData(
   const tasks = await TaskModel.find(taskFilter)
     .sort({ createdAt: -1 })
     .limit(1000)
-    .select('title status priority deadline completedAt cancelledAt createdAt')
+    .select('projectId title status priority deadline assigneeMembershipId reviewedByMembershipId reviewDecision reviewedAt completedAt cancelledAt createdAt')
     .lean()
+
+  const taskIds = tasks.map((t) => t._id)
+  const taskProjectIds = [...new Set(tasks.map((t) => t.projectId.toString()))]
+  const [taskProjects, taskAttachments] = await Promise.all([
+    taskProjectIds.length
+      ? ProjectModel.find({ _id: { $in: taskProjectIds } }).select('_id name').lean()
+      : Promise.resolve([]),
+    taskIds.length
+      ? AttachmentModel.find({
+          organizationId: orgObjectId,
+          taskId: { $in: taskIds },
+          deletedAt: { $exists: false },
+        })
+          .sort({ createdAt: -1 })
+          .lean()
+      : Promise.resolve([]),
+  ])
+
+  const projectMap = new Map(taskProjects.map((p) => [p._id.toString(), p.name]))
+  const memberNameMap = await resolveMembershipNames([
+    ...tasks.map((t) => t.assigneeMembershipId),
+    ...tasks.map((t) => t.reviewedByMembershipId),
+    ...taskAttachments.map((a) => a.uploaderMembershipId),
+  ])
+
+  const attByTask = new Map<string, typeof taskAttachments>()
+  for (const att of taskAttachments) {
+    if (!att.taskId) continue
+    const tid = att.taskId.toString()
+    const list = attByTask.get(tid) ?? []
+    list.push(att)
+    attByTask.set(tid, list)
+  }
+
   return {
-    title: 'Tasks Report',
-    headers: ['ID', 'Title', 'Status', 'Priority', 'Deadline', 'Completed At', 'Created At'],
-    rows: tasks.map((t) => [
-      t._id.toString(),
-      t.title,
-      t.status,
-      t.priority,
-      t.deadline ? t.deadline.toISOString() : '',
-      t.completedAt ? t.completedAt.toISOString() : '',
-      t.createdAt.toISOString(),
-    ]),
+    title: 'Tasks & Performance Report',
+    headers: [
+      'Task',
+      'Project',
+      'Assignee',
+      'Status',
+      'Priority',
+      'Deadline',
+      'Uploaded By & Documents',
+      'Reviewed / Checked By',
+      'Completed At',
+    ],
+    rows: tasks.map((t) => {
+      const docs = attByTask.get(t._id.toString()) ?? []
+      const docCell: ReportCell = docs.length
+        ? {
+            text: '',
+            links: docs.map((d) => ({
+              label: `${d.originalName} (by ${memberNameMap.get(d.uploaderMembershipId.toString()) ?? 'Member'})`,
+              url: `${frontendOrigin}/api/attachments/${d._id.toString()}/download?inline=true`,
+            })),
+          }
+        : 'None'
+      const reviewerName = t.reviewedByMembershipId
+        ? memberNameMap.get(t.reviewedByMembershipId.toString())
+        : undefined
+      const reviewSummary = reviewerName
+        ? `${reviewerName}${t.reviewDecision ? ` (${t.reviewDecision.replaceAll('_', ' ')})` : ''}${t.reviewedAt ? ` · ${formatDateShort(t.reviewedAt)}` : ''}`
+        : t.status === 'review'
+          ? 'Pending review'
+          : '—'
+      return [
+        t.title,
+        projectMap.get(t.projectId.toString()) ?? 'Project',
+        t.assigneeMembershipId ? (memberNameMap.get(t.assigneeMembershipId.toString()) ?? 'Unassigned') : 'Unassigned',
+        t.status.replaceAll('_', ' '),
+        t.priority,
+        formatDateShort(t.deadline),
+        docCell,
+        reviewSummary,
+        formatDateShort(t.completedAt),
+      ]
+    }),
     summary: summarizeTaskMetrics(tasks, endOfWindow),
   }
 }
@@ -226,9 +388,11 @@ async function gatherReportData(
 async function renderReportBuffer(data: ReportTableData, format: ExportFormat): Promise<Buffer> {
   if (format === 'CSV') {
     const lines = [
-      ...(data.summary?.length ? ['Performance metrics', ...data.summary.map((item) => `${escapeCsvField(item.label)},${escapeCsvField(item.value)}`), ''] : []),
+      ...(data.summary?.length
+        ? ['Performance metrics', ...data.summary.map((item) => `${escapeCsvField(item.label)},${escapeCsvField(item.value)}`), '']
+        : []),
       data.headers.map(escapeCsvField).join(','),
-      ...data.rows.map((row) => row.map(escapeCsvField).join(',')),
+      ...data.rows.map((row) => row.map((cell) => escapeCsvField(cellText(cell))).join(',')),
     ]
     return Buffer.from(lines.join('\r\n'), 'utf8')
   }
@@ -240,8 +404,8 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
       ...(data.summary?.length ? ['', 'Performance metrics', ...data.summary.map((item) => `${item.label}: ${item.value}`)] : []),
       '',
       data.headers.join(' | '),
-      '-'.repeat(60),
-      ...data.rows.map((r) => r.join(' | ')),
+      '-'.repeat(100),
+      ...data.rows.map((r) => r.map((cell) => cellText(cell)).join(' | ')),
     ]
     return Buffer.from(lines.join('\n'), 'utf8')
   }
@@ -249,18 +413,44 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
   if (format === 'Excel') {
     const workbook = new ExcelJS.Workbook()
     const sheet = workbook.addWorksheet('Report')
-    sheet.addRow([data.title])
+    const titleRow = sheet.addRow([data.title])
+    titleRow.font = { bold: true, size: 14, color: { argb: 'FF09152B' } }
     sheet.addRow([`Generated: ${new Date().toISOString()}`])
     if (data.summary?.length) {
       sheet.addRow([])
-      sheet.addRow(['Performance metrics'])
+      const sumTitle = sheet.addRow(['Performance Metrics'])
+      sumTitle.font = { bold: true }
       for (const item of data.summary) sheet.addRow([item.label, item.value])
     }
     sheet.addRow([])
-    sheet.addRow(data.headers.map(escapeSpreadsheetCell))
+    const headerRow = sheet.addRow(data.headers.map(escapeSpreadsheetCell))
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } }
+      cell.alignment = { vertical: 'middle', wrapText: true }
+    })
+
     for (const row of data.rows) {
-      sheet.addRow(row.map(escapeSpreadsheetCell))
+      const excelRow = sheet.addRow(row.map((cell) => escapeSpreadsheetCell(cellText(cell))))
+      row.forEach((cell, idx) => {
+        const links = cellLinks(cell)
+        const target = excelRow.getCell(idx + 1)
+        target.alignment = { vertical: 'top', wrapText: true }
+        const firstLink = links[0]
+        if (firstLink) {
+          target.value = {
+            text: links.map((l) => l.label).join('\n'),
+            hyperlink: firstLink.url,
+            tooltip: 'Open document in browser',
+          }
+          target.font = { color: { argb: 'FF2563EB' }, underline: true }
+        }
+      })
     }
+
+    sheet.columns.forEach((col, idx) => {
+      col.width = idx === 0 ? 28 : idx >= data.headers.length - 3 ? 36 : 18
+    })
     const arrayBuffer = await workbook.xlsx.writeBuffer()
     return Buffer.from(arrayBuffer)
   }
@@ -268,14 +458,46 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
   if (format === 'Word') {
     const tableRows = [
       new TableRow({
+        tableHeader: true,
         children: data.headers.map(
-          (h) => new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: h, bold: true })] })] }),
+          (h) =>
+            new TableCell({
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: '1D4ED8' },
+              children: [new Paragraph({ children: [new TextRun({ text: h, bold: true, color: 'FFFFFF', size: 18 })] })],
+            }),
         ),
       }),
       ...data.rows.map(
         (row) =>
           new TableRow({
-            children: row.map((cell) => new TableCell({ children: [new Paragraph(cell)] })),
+            children: row.map((cell) => {
+              const links = cellLinks(cell)
+              if (links.length > 0) {
+                return new TableCell({
+                  children: links.map(
+                    (l) =>
+                      new Paragraph({
+                        children: [
+                          new ExternalHyperlink({
+                            link: l.url,
+                            children: [
+                              new TextRun({
+                                text: l.label,
+                                color: '2563EB',
+                                underline: {},
+                                size: 18,
+                              }),
+                            ],
+                          }),
+                        ],
+                      }),
+                  ),
+                })
+              }
+              return new TableCell({
+                children: [new Paragraph({ children: [new TextRun({ text: cellText(cell), size: 18 })] })],
+              })
+            }),
           }),
       ),
     ]
@@ -283,10 +505,16 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
       sections: [
         {
           children: [
-            new Paragraph({ children: [new TextRun({ text: data.title, bold: true, size: 28 })] }),
-            new Paragraph(`Generated: ${new Date().toISOString()}`),
-            ...(data.summary ?? []).map((item) => new Paragraph(`${item.label}: ${item.value}`)),
-            new Table({ rows: tableRows }),
+            new Paragraph({ children: [new TextRun({ text: data.title, bold: true, size: 32, color: '09152B' })] }),
+            new Paragraph({ children: [new TextRun({ text: `Generated: ${new Date().toISOString()}`, size: 18, color: '475569' })] }),
+            ...(data.summary ?? []).map(
+              (item) => new Paragraph({ children: [new TextRun({ text: `${item.label}: ${item.value}`, bold: true, size: 20 })] }),
+            ),
+            new Paragraph({ text: '' }),
+            new Table({
+              width: { size: 100, type: WidthType.PERCENTAGE },
+              rows: tableRows,
+            }),
           ],
         },
       ],
@@ -294,27 +522,93 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
     return Packer.toBuffer(doc)
   }
 
-  // PDF
+  // PDF (Landscape A4 with structured columns & clickable document links)
   return new Promise<Buffer>((resolve, reject) => {
-    const doc = new PDFDocument({ margin: 40 })
+    const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' })
     const chunks: Buffer[] = []
     doc.on('data', (chunk: Buffer) => chunks.push(chunk))
     doc.on('end', () => resolve(Buffer.concat(chunks)))
     doc.on('error', reject)
 
-    doc.fontSize(16).text(data.title)
-    doc.fontSize(10).text(`Generated: ${new Date().toISOString()}`)
+    doc.rect(36, 32, doc.page.width - 72, 46).fill('#09152B')
+    doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text(data.title, 48, 43)
+    doc.fillColor('#CBD5E1').fontSize(8.5).font('Helvetica').text(`Generated: ${new Date().toISOString()}`, 48, 62)
+
+    let y = 92
     if (data.summary?.length) {
-      doc.moveDown(0.5)
-      doc.fontSize(10).text('Performance metrics')
-      for (const item of data.summary) doc.fontSize(9).text(`${item.label}: ${item.value}`)
+      doc.fillColor('#0F172A').fontSize(9.5).font('Helvetica-Bold').text('Performance Summary:', 36, y)
+      y += 14
+      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(
+        data.summary.map((item) => `${item.label}: ${item.value}`).join('   |   '),
+        36,
+        y,
+      )
+      y += 20
     }
-    doc.moveDown()
-    doc.fontSize(10).text(data.headers.join(' | '))
-    doc.moveDown(0.5)
-    for (const row of data.rows) {
-      doc.fontSize(9).text(row.join(' | '))
+
+    const usableW = doc.page.width - 72
+    const colW = usableW / data.headers.length
+
+    const drawHeader = (topY: number) => {
+      doc.rect(36, topY, usableW, 22).fill('#1D4ED8')
+      data.headers.forEach((h, i) => {
+        doc.fillColor('#FFFFFF').fontSize(8).font('Helvetica-Bold').text(h, 40 + i * colW, topY + 7, {
+          width: colW - 8,
+          ellipsis: true,
+        })
+      })
+      return topY + 24
     }
+
+    y = drawHeader(y)
+
+    data.rows.forEach((row, rIdx) => {
+      const estimatedLines = Math.max(
+        1,
+        ...row.map((cell) => {
+          const links = cellLinks(cell)
+          return links.length ? links.length * 2 : Math.ceil(cellText(cell).length / Math.max(12, Math.floor(colW / 5)))
+        }),
+      )
+      const rowH = Math.max(22, Math.min(90, estimatedLines * 11 + 8))
+
+      if (y + rowH > doc.page.height - 40) {
+        doc.addPage({ margin: 36, size: 'A4', layout: 'landscape' })
+        y = drawHeader(36)
+      }
+
+      if (rIdx % 2 === 1) {
+        doc.rect(36, y, usableW, rowH).fill('#F8FAFC')
+      }
+      doc.moveTo(36, y + rowH).lineTo(36 + usableW, y + rowH).strokeColor('#E2E8F0').lineWidth(0.5).stroke()
+
+      row.forEach((cell, i) => {
+        const x = 40 + i * colW
+        const links = cellLinks(cell)
+        if (links.length > 0) {
+          let linkY = y + 5
+          for (const l of links) {
+            if (linkY > y + rowH - 10) break
+            doc.fillColor('#2563EB').fontSize(7.5).font('Helvetica').text(l.label, x, linkY, {
+              width: colW - 8,
+              link: l.url,
+              underline: true,
+              ellipsis: true,
+            })
+            linkY += 12
+          }
+        } else {
+          doc.fillColor('#0F172A').fontSize(8).font('Helvetica').text(cellText(cell), x, y + 5, {
+            width: colW - 8,
+            height: rowH - 8,
+            ellipsis: true,
+          })
+        }
+      })
+
+      y += rowH
+    })
+
     doc.end()
   })
 }
