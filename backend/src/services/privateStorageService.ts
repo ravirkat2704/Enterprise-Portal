@@ -67,7 +67,14 @@ export async function readPrivateObject(area: StorageArea, key: string): Promise
     if (!result.Body) throw new AppError(404, 'Stored file was not found.', 'FILE_NOT_FOUND')
     return Buffer.from(await result.Body.transformToByteArray())
   }
-  return fs.readFile(localPath(area, key))
+  try {
+    return await fs.readFile(localPath(area, key))
+  } catch (cause) {
+    if ((cause as { code?: string })?.code === 'ENOENT') {
+      throw new AppError(404, 'Stored file is no longer available on this server (ephemeral disk reset).', 'FILE_NOT_FOUND')
+    }
+    throw cause
+  }
 }
 
 export async function deletePrivateObject(area: StorageArea, key: string): Promise<void> {

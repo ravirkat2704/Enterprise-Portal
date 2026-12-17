@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Download, Eye, FileText, History, MessageSquare, Paperclip, X } from 'lucide-react'
+import { Download, ExternalLink, Eye, FileText, History, MessageSquare, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { resolveBackendDownloadUrl } from '../../services/apiClient'
 import {
   workspaceService,
@@ -41,6 +41,7 @@ export function TaskStructurePanel({
   const [previewDoc, setPreviewDoc] = useState<TaskAttachmentRecord | null>(null)
   const [previewText, setPreviewText] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
+  const [zoom, setZoom] = useState(100)
   const [subtaskTitle, setSubtaskTitle] = useState('')
   const [subtaskAssignee, setSubtaskAssignee] = useState('')
   const [predecessorId, setPredecessorId] = useState('')
@@ -191,23 +192,32 @@ export function TaskStructurePanel({
           <ul className="mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-white">
             {attachments.map((file) => (
               <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewText(null)
+                    setZoom(100)
+                    setPreviewDoc(file)
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[#eff6ff] text-[#2563eb]">
                     <FileText className="size-4" />
                   </span>
                   <div className="min-w-0">
-                    <b className="block truncate text-xs font-semibold text-[#0f172a]">{file.originalName}</b>
+                    <b className="block truncate text-xs font-semibold text-[#0f172a] hover:text-[#2563eb]">{file.originalName}</b>
                     <small className="text-[10px] text-muted tabular-nums">
                       {(file.sizeBytes / 1024).toFixed(1)} KB
                       {file.createdAt ? ` · ${new Date(file.createdAt).toLocaleString()}` : ''}
                     </small>
                   </div>
-                </div>
+                </button>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       setPreviewText(null)
+                      setZoom(100)
                       setPreviewDoc(file)
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-[#eff6ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
@@ -229,52 +239,134 @@ export function TaskStructurePanel({
         )}
 
         {previewDoc && (
-          <div className="mt-3 overflow-hidden rounded-xl border border-[#bfdbfe] bg-white shadow-sm">
-            <div className="flex items-center justify-between gap-2 border-b border-border bg-[#eff6ff]/80 px-3.5 py-2">
-              <span className="truncate text-xs font-semibold text-[#0f172a]">
-                Preview: {previewDoc.originalName}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPreviewDoc(null)}
-                aria-label="Close file preview"
-                className="rounded-lg p-1 text-muted hover:bg-white hover:text-text"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-            <div className="max-h-[420px] overflow-auto bg-slate-50 p-3">
-              {previewDoc.mimeType.startsWith('image/') ? (
-                <img
-                  src={inlineUrl(previewDoc.id)}
-                  alt={previewDoc.originalName}
-                  className="mx-auto max-h-[380px] rounded-lg object-contain"
-                />
-              ) : previewDoc.mimeType === 'application/pdf' ? (
-                <iframe
-                  title={previewDoc.originalName}
-                  src={inlineUrl(previewDoc.id)}
-                  className="h-[380px] w-full rounded-lg border border-border bg-white"
-                />
-              ) : previewDoc.mimeType.startsWith('text/') || previewDoc.mimeType === 'application/csv' ? (
-                previewLoading ? (
-                  <p className="py-6 text-center text-xs text-muted">Loading preview…</p>
-                ) : (
-                  <pre className="whitespace-pre-wrap break-words rounded-lg border border-border bg-white p-3 font-mono text-[11px] text-[#0f172a]">
-                    {previewText}
-                  </pre>
-                )
-              ) : (
-                <div className="py-6 text-center text-xs text-muted">
-                  <p>Inline preview is not supported by browsers for this file type ({previewDoc.mimeType}).</p>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Full size preview of ${previewDoc.originalName}`}
+            className="fixed inset-0 z-[80] flex flex-col bg-slate-950/75 p-2 backdrop-blur-sm sm:p-5"
+          >
+            <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-2xl">
+              <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-[#f8faff] px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate text-sm font-bold text-[#0f172a]">{previewDoc.originalName}</b>
+                  <small className="text-[11px] text-muted tabular-nums">
+                    {(previewDoc.sizeBytes / 1024).toFixed(1)} KB · {previewDoc.mimeType}
+                  </small>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(previewDoc.mimeType.startsWith('image/') ||
+                    previewDoc.mimeType.startsWith('text/') ||
+                    previewDoc.mimeType === 'application/csv') && (
+                    <div className="mr-1 inline-flex items-center gap-1 rounded-xl border border-border bg-white px-1.5 py-1">
+                      <button
+                        type="button"
+                        onClick={() => setZoom((z) => Math.max(50, z - 25))}
+                        aria-label="Zoom out"
+                        className="rounded-lg p-1 text-text hover:bg-slate-100"
+                      >
+                        <ZoomOut className="size-3.5" />
+                      </button>
+                      <span className="min-w-10 text-center text-[11px] font-bold tabular-nums text-[#0f172a]">
+                        {zoom}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setZoom((z) => Math.min(250, z + 25))}
+                        aria-label="Zoom in"
+                        className="rounded-lg p-1 text-text hover:bg-slate-100"
+                      >
+                        <ZoomIn className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZoom(100)}
+                        aria-label="Reset zoom"
+                        className="rounded-lg p-1 text-muted hover:bg-slate-100 hover:text-text"
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <a
+                    href={inlineUrl(previewDoc.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3 py-1.5 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#eff6ff]"
+                  >
+                    <ExternalLink className="size-3.5" /> Open in New Tab
+                  </a>
                   <a
                     href={downloadUrl(previewDoc.id)}
-                    className="sr-btn-primary mt-3 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+                    className="sr-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
                   >
-                    <Download className="size-3.5" /> Open / Download file
+                    <Download className="size-3.5" /> Download / System App
                   </a>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(null)}
+                    aria-label="Close full size preview"
+                    className="rounded-xl border border-border bg-white p-1.5 text-muted hover:bg-slate-100 hover:text-text"
+                  >
+                    <X className="size-4" />
+                  </button>
                 </div>
-              )}
+              </header>
+
+              <div className="flex-1 overflow-auto bg-slate-100 p-4">
+                {previewDoc.mimeType.startsWith('image/') ? (
+                  <div className="flex min-h-full min-w-full items-center justify-center">
+                    <img
+                      src={inlineUrl(previewDoc.id)}
+                      alt={previewDoc.originalName}
+                      style={{ width: `${zoom}%`, maxWidth: 'none' }}
+                      className="rounded-xl shadow-md transition-[width] duration-150"
+                    />
+                  </div>
+                ) : previewDoc.mimeType === 'application/pdf' ? (
+                  <iframe
+                    title={previewDoc.originalName}
+                    src={inlineUrl(previewDoc.id)}
+                    className="h-full min-h-[75vh] w-full rounded-xl border border-border bg-white"
+                  />
+                ) : previewDoc.mimeType.startsWith('text/') || previewDoc.mimeType === 'application/csv' ? (
+                  previewLoading ? (
+                    <p className="py-12 text-center text-xs text-muted">Loading document…</p>
+                  ) : (
+                    <pre
+                      style={{ fontSize: `${Math.round(12 * (zoom / 100))}px` }}
+                      className="min-h-full whitespace-pre-wrap break-words rounded-xl border border-border bg-white p-5 font-mono leading-relaxed text-[#0f172a]"
+                    >
+                      {previewText}
+                    </pre>
+                  )
+                ) : (
+                  <div className="mx-auto mt-12 max-w-md rounded-2xl border border-border bg-white p-8 text-center shadow-sm">
+                    <FileText className="mx-auto size-10 text-[#2563eb]" />
+                    <h4 className="mt-3 text-sm font-bold text-[#0f172a]">{previewDoc.originalName}</h4>
+                    <p className="mt-1.5 text-xs leading-5 text-muted">
+                      Word, Excel, and Office documents open in your system&apos;s MS Office / LibreOffice app or Google Docs after downloading.
+                    </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                      <a
+                        href={downloadUrl(previewDoc.id)}
+                        className="sr-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold"
+                      >
+                        <Download className="size-3.5" /> Open in System App / Download
+                      </a>
+                      <a
+                        href={inlineUrl(previewDoc.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="sr-btn-glass inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold"
+                      >
+                        <ExternalLink className="size-3.5" /> Open in New Tab
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
