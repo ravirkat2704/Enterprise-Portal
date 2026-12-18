@@ -2108,7 +2108,7 @@ function CoursesAndRequestsView({
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-slate-50/60 px-4 py-3">
-          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+          <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
             <input
               value={requestQuery}
@@ -2201,7 +2201,7 @@ function CoursesAndRequestsView({
                         aria-label={`Organization for ${request.employee.fullName}`}
                         value={selectedOrganizations[request.id] ?? ''}
                         onChange={(event) => onSelectOrganization(request.id, event.target.value)}
-                        className="sr-input h-10 min-w-52 rounded-xl border px-3 text-xs"
+                        className="sr-input h-10 w-full rounded-xl border px-3 text-xs sm:w-auto sm:min-w-52"
                       >
                         <option value="">Route to organization</option>
                         {organizations.map((organization) => (
@@ -2246,7 +2246,7 @@ function SearchInput({
   placeholder: string
 }) {
   return (
-    <div className="relative min-w-[220px] flex-1">
+    <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1">
       <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
       <input
         aria-label={placeholder}
