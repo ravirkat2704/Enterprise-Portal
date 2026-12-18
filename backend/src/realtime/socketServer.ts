@@ -133,6 +133,15 @@ export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
       }
     })
 
+    socket.on('unsubscribe:project', async (projectId: unknown, ack?: (res: { ok: boolean }) => void) => {
+      if (typeof projectId === 'string') {
+        await socket.leave(`project:${projectId}`)
+        ack?.({ ok: true })
+        return
+      }
+      ack?.({ ok: false })
+    })
+
     socket.on('disconnect', () => {
       logger.debug('Socket disconnected', { userId: auth.userId })
     })

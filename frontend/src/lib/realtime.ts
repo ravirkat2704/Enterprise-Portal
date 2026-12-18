@@ -6,8 +6,34 @@ export type RealtimeHandlers = {
   onWorkspaceEvent?: (event: string, payload: unknown) => void
 }
 
+export type ProjectRoomHandlers = {
+  onSubscribed?: () => void
+  onError?: (message: string) => void
+}
+
 let sharedSocket: Socket | null = null
 let activeConsumers = 0
+const projectRooms = new Map<string, Set<ProjectRoomHandlers>>()
+
+function joinProjectRoom(socket: Socket, projectId: string): void {
+  const handlers = projectRooms.get(projectId)
+  if (!handlers?.size || !socket.connected) return
+
+  socket.emit('subscribe:project', projectId, (result: { ok: boolean; error?: string }) => {
+    const activeHandlers = projectRooms.get(projectId)
+    if (!activeHandlers?.size) {
+      socket.emit('unsubscribe:project', projectId)
+      return
+    }
+    if (!result.ok) {
+      for (const handler of activeHandlers) {
+        handler.onError?.(result.error || 'Could not join this project chat.')
+      }
+      return
+    }
+    for (const handler of activeHandlers) handler.onSubscribed?.()
+  })
+}
 
 function getSocket(): Socket {
   if (!sharedSocket) {
@@ -15,8 +41,12 @@ function getSocket(): Socket {
     sharedSocket = io(target, {
       withCredentials: true,
       transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
       reconnectionDelay: 2000,
+    })
+    sharedSocket.on('connect', () => {
+      for (const projectId of projectRooms.keys()) {
+        joinProjectRoom(sharedSocket!, projectId)
+      }
     })
   }
   return sharedSocket
@@ -68,10 +98,24 @@ export function subscribeToRealtime(handlers: RealtimeHandlers): () => void {
 }
 
 /**
- * Join a project-scoped Socket.IO room so task/comment updates in that project stream live.
+ * Join a project-scoped Socket.IO room and restore it after reconnects.
  */
-export function subscribeToProjectRoom(projectId: string): void {
-  if (!projectId) return
+export function subscribeToProjectRoom(
+  projectId: string,
+  handlers: ProjectRoomHandlers = {},
+): () => void {
+  if (!projectId) return () => {}
   const socket = getSocket()
-  socket.emit('subscribe:project', projectId)
+  const subscribers = projectRooms.get(projectId) ?? new Set<ProjectRoomHandlers>()
+  subscribers.add(handlers)
+  projectRooms.set(projectId, subscribers)
+  joinProjectRoom(socket, projectId)
+
+  return () => {
+    const activeHandlers = projectRooms.get(projectId)
+    activeHandlers?.delete(handlers)
+    if (activeHandlers?.size) return
+    projectRooms.delete(projectId)
+    if (socket.connected) socket.emit('unsubscribe:project', projectId)
+  }
 }

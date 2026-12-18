@@ -24,7 +24,12 @@ export function ProjectDiscussionPanel({
   const refresh = useCallback(async () => {
     try {
       const result = await workspaceService.projectDiscussion(projectId)
-      setMessages(result.items)
+      setMessages((current) => {
+        const merged = new Map([...result.items, ...current].map((message) => [message.id, message]))
+        return [...merged.values()].sort(
+          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        )
+      })
       setError('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load the project discussion.')
@@ -33,15 +38,27 @@ export function ProjectDiscussionPanel({
 
   useEffect(() => {
     void Promise.resolve().then(refresh)
-    subscribeToProjectRoom(projectId)
-    return subscribeToRealtime({
+    const unsubscribeRealtime = subscribeToRealtime({
       onWorkspaceEvent: (event, payload) => {
         if (event !== 'discussion:message' || !payload || typeof payload !== 'object') return
         const incoming = payload as ProjectDiscussionMessage
         if (incoming.projectId !== projectId) return
-        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]))
+        setMessages((prev) => {
+          const merged = new Map([...prev, incoming].map((message) => [message.id, message]))
+          return [...merged.values()].sort(
+            (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+          )
+        })
       },
     })
+    const unsubscribeProjectRoom = subscribeToProjectRoom(projectId, {
+      onSubscribed: () => void refresh(),
+      onError: setError,
+    })
+    return () => {
+      unsubscribeProjectRoom()
+      unsubscribeRealtime()
+    }
   }, [projectId, refresh])
 
   useEffect(() => {
@@ -58,7 +75,12 @@ export function ProjectDiscussionPanel({
     try {
       const created = await workspaceService.postProjectDiscussion(projectId, nextBody)
       setBody('')
-      setMessages((prev) => (prev.some((m) => m.id === created.message.id) ? prev : [...prev, created.message]))
+      setMessages((prev) => {
+        const merged = new Map([...prev, created.message].map((message) => [message.id, message]))
+        return [...merged.values()].sort(
+          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        )
+      })
       setError('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not post your message.')
