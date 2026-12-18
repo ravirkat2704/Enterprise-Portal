@@ -21,7 +21,7 @@ import { ProjectModel } from '../src/models/Project.js'
 import { RefreshSessionModel } from '../src/models/RefreshSession.js'
 import { UserModel } from '../src/models/User.js'
 import { attachSocketServer } from '../src/realtime/socketServer.js'
-import { emitWorkspaceEvent } from '../src/services/auditService.js'
+import { emitProjectEvent } from '../src/services/auditService.js'
 import { generateNumericOtp, hashPassword, sha256Hex } from '../src/utils/crypto.js'
 
 let mongod: MongoMemoryServer | undefined
@@ -764,12 +764,14 @@ test('Socket.IO authenticates the access cookie and emits one project workspace 
       if (eventName === 'test:workspace') received.push(payload)
     })
     const payload = { projectId: project._id.toString(), message: 'live update' }
-    emitWorkspaceEvent(
-      membership.organizationId.toString(),
-      project._id.toString(),
-      'test:workspace',
-      payload,
-    )
+    emitProjectEvent(project._id.toString(), 'test:workspace', payload)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    assert.deepEqual(received, [payload])
+
+    socket.send(`422${JSON.stringify(['unsubscribe:project', project._id.toString()])}`)
+    const unsubscribeAck = await waitForSocketPacket(socket, (packet) => packet.startsWith('432'), 'project unsubscription acknowledgement')
+    assert.match(unsubscribeAck, /"ok":true/)
+    emitProjectEvent(project._id.toString(), 'test:workspace', { ...payload, message: 'after unsubscribe' })
     await new Promise((resolve) => setTimeout(resolve, 150))
     assert.deepEqual(received, [payload])
   } finally {
