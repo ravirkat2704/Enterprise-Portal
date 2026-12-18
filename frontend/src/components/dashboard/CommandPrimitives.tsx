@@ -424,7 +424,7 @@ export function CommandShell<T extends string>({
           ? ({ '--rail-w': `${effectiveRailWidth}px` } as CSSProperties)
           : undefined
       }
-      className="sr-shell min-h-svh overflow-x-hidden text-[#0f172a]"
+      className="sr-shell min-h-svh overflow-x-clip text-[#0f172a]"
     >
       <DecorativeRibbons variant="dashboard" />
 
