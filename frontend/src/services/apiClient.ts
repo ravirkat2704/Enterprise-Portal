@@ -38,7 +38,7 @@ export async function getCsrfToken(forceRefresh = false): Promise<string> {
     csrfTokenPromise = null
   }
   if (!csrfTokenPromise) {
-    csrfTokenPromise = fetchApi(`${API_URL}/auth/csrf-token`, {
+    const promise = fetchApi(`${API_URL}/auth/csrf-token`, {
       method: 'GET',
       credentials: 'include',
     })
@@ -65,14 +65,17 @@ export async function getCsrfToken(forceRefresh = false): Promise<string> {
         return data.csrfToken
       })
       .catch((error) => {
-        csrfTokenPromise = null
+        if (csrfTokenPromise === promise) {
+          csrfTokenPromise = null
+        }
         throw error
       })
+    csrfTokenPromise = promise
   }
   return csrfTokenPromise
 }
 
-async function tryRefreshSession(): Promise<boolean> {
+export async function tryRefreshSession(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
@@ -136,10 +139,9 @@ export async function apiRequest<T>(
     })
   }
 
-  let response = await perform(false)
-
-  if (response.status === 403 && isMutation) {
-    const peek: unknown = await response
+  const retryIfCsrfMismatch = async (res: Response) => {
+    if (res.status !== 403 || !isMutation) return res
+    const peek: unknown = await res
       .clone()
       .json()
       .catch(() => ({}))
@@ -149,18 +151,21 @@ export async function apiRequest<T>(
       'code' in peek &&
       peek.code === 'CSRF_MISMATCH'
     ) {
-      response = await perform(true)
+      return perform(true)
     }
+    return res
   }
+
+  let response = await retryIfCsrfMismatch(await perform(false))
 
   if (
     response.status === 401 &&
     !options.skipAuthRefresh &&
-    (!path.startsWith('/auth/') || path === '/auth/me')
+    (!path.startsWith('/auth/') || path === '/auth/me' || path === '/auth/profile')
   ) {
     const refreshed = await tryRefreshSession()
     if (refreshed) {
-      response = await perform(false)
+      response = await retryIfCsrfMismatch(await perform(false))
     }
   }
 
@@ -181,9 +186,18 @@ export async function apiRequest<T>(
 }
 
 export function resolveBackendDownloadUrl(relativeOrAbsoluteUrl: string): string {
-  if (/^https?:\/\//i.test(relativeOrAbsoluteUrl)) {
-    return relativeOrAbsoluteUrl
+  const trimmed = relativeOrAbsoluteUrl.trim()
+  if (!trimmed || trimmed.startsWith('//')) {
+    throw new Error('Invalid download URL.')
   }
-  return `${API_ORIGIN}${relativeOrAbsoluteUrl.startsWith('/') ? '' : '/'}${relativeOrAbsoluteUrl}`
+  const allowedOrigin = API_ORIGIN || window.location.origin
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = new URL(trimmed)
+    if (parsed.origin !== new URL(allowedOrigin, window.location.origin).origin && parsed.origin !== window.location.origin) {
+      throw new Error('Blocked untrusted download origin.')
+    }
+    return parsed.toString()
+  }
+  return `${API_ORIGIN}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`
 }
 

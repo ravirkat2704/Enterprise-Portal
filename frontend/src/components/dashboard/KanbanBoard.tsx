@@ -59,7 +59,8 @@ export function KanbanBoard({
               event.dataTransfer.dropEffect = 'move'
               if (hoverLane !== lane.key) setHoverLane(lane.key)
             }}
-            onDragLeave={() => {
+            onDragLeave={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
               if (hoverLane === lane.key) setHoverLane(null)
             }}
             onDrop={(event) => {

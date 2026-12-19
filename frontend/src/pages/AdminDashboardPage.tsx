@@ -280,8 +280,10 @@ export default function AdminDashboardPage() {
       })
       setDialog(null)
       showNotice(`Invitation sent for ${email}.`)
-      void workspaceService.orgInvitations(orgId).then((r) => setInvitations(r.items))
-      void workspaceService.orgActivity(orgId).then((r) => setActivity(r.items))
+      await Promise.all([
+        workspaceService.orgInvitations(orgId).then((r) => setInvitations(r.items)),
+        workspaceService.orgActivity(orgId).then((r) => setActivity(r.items)),
+      ])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to send invitation.')
     } finally {
@@ -304,8 +306,10 @@ export default function AdminDashboardPage() {
       })
       setDialog(null)
       showNotice(`Department "${name}" created.`)
-      void workspaceService.orgDepartments(orgId).then((r) => setDepartments(r.items))
-      void workspaceService.orgActivity(orgId).then((r) => setActivity(r.items))
+      await Promise.all([
+        workspaceService.orgDepartments(orgId).then((r) => setDepartments(r.items)),
+        workspaceService.orgActivity(orgId).then((r) => setActivity(r.items)),
+      ])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to create department.')
     } finally {
@@ -328,7 +332,7 @@ export default function AdminDashboardPage() {
       })
       setDialog(null)
       showNotice(`Team "${name}" created.`)
-      void workspaceService.orgTeams(orgId).then((r) => setTeams(r.items))
+      await workspaceService.orgTeams(orgId).then((r) => setTeams(r.items))
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to create team.')
     } finally {
@@ -355,8 +359,10 @@ export default function AdminDashboardPage() {
       })
       setDialog(null)
       showNotice(`Project "${name}" created.`)
-      void workspaceService.orgProjects(orgId).then((r) => setProjects(r.items))
-      void workspaceService.orgActivity(orgId).then((r) => setActivity(r.items))
+      await Promise.all([
+        workspaceService.orgProjects(orgId).then((r) => setProjects(r.items)),
+        workspaceService.orgActivity(orgId).then((r) => setActivity(r.items)),
+      ])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to create project.')
     } finally {
@@ -400,8 +406,10 @@ export default function AdminDashboardPage() {
     try {
       await workspaceService.changeMemberAccess(orgId, member.membershipId, action, 'Updated by Admin')
       showNotice(`Member ${member.fullName}: ${action}.`)
-      void workspaceService.orgMembers(orgId).then((r) => setMembers(r.items))
-      void courseService.organizationRequests(orgId).then((r) => setCourseRequests(r.items))
+      await Promise.all([
+        workspaceService.orgMembers(orgId).then((r) => setMembers(r.items)),
+        courseService.organizationRequests(orgId).then((r) => setCourseRequests(r.items)),
+      ])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to update member access.')
     }
@@ -416,7 +424,7 @@ export default function AdminDashboardPage() {
         await workspaceService.revokeOrgInvitation(orgId, inv.id)
         showNotice('Invitation revoked.')
       }
-      void workspaceService.orgInvitations(orgId).then((r) => setInvitations(r.items))
+      await workspaceService.orgInvitations(orgId).then((r) => setInvitations(r.items))
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : `Failed to ${action} invitation.`)
     }
@@ -426,7 +434,7 @@ export default function AdminDashboardPage() {
     try {
       await courseService.assignManager(orgId, request.id, managerMembershipId)
       showNotice(`Matching manager assigned for ${request.course?.name ?? 'course request'}.`)
-      void courseService.organizationRequests(orgId).then((result) => setCourseRequests(result.items))
+      await courseService.organizationRequests(orgId).then((result) => setCourseRequests(result.items))
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not assign a course manager.')
     }
@@ -447,8 +455,10 @@ export default function AdminDashboardPage() {
       showNotice(`Course domains updated for ${editingManager.fullName}.`)
       setDialog(null)
       setEditingManager(null)
-      void workspaceService.orgMembers(orgId).then((result) => setMembers(result.items))
-      void courseService.organizationRequests(orgId).then((result) => setCourseRequests(result.items))
+      await Promise.all([
+        workspaceService.orgMembers(orgId).then((result) => setMembers(result.items)),
+        courseService.organizationRequests(orgId).then((result) => setCourseRequests(result.items)),
+      ])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not update manager domains.')
     } finally {
@@ -484,12 +494,12 @@ export default function AdminDashboardPage() {
     try {
       await workspaceService.updateOrgSettings(orgId, {
         ...(name ? { name } : {}),
-        ...(contactEmail ? { contactEmail } : {}),
-        ...(website ? { website } : {}),
+        contactEmail,
+        website,
         settings: { monthlyPerformanceReportsEnabled },
       })
       showNotice('Organization settings updated.')
-      void workspaceService.orgSettings(orgId).then((cfg) =>
+      await workspaceService.orgSettings(orgId).then((cfg) =>
         setOrgSettings({ name: cfg.name, contactEmail: cfg.contactEmail, website: cfg.website, settings: cfg.settings }),
       )
     } catch (cause) {
@@ -639,7 +649,7 @@ export default function AdminDashboardPage() {
               try {
                 await workspaceService.transitionTaskStatus(task.id, target)
                 showNotice(`Moved "${task.title}" to ${target.replaceAll('_', ' ')}.`)
-                if (orgId) void loadOrganization(orgId, false)
+                if (orgId) await loadOrganization(orgId, false)
               } catch (cause) {
                 showNotice(cause instanceof Error ? cause.message : 'Could not update task status.')
               } finally {
@@ -1559,8 +1569,10 @@ function AdminReports({
 }) {
   const [reportType, setReportType] = useState<'tasks' | 'projects'>('tasks')
   const now = new Date()
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-  const today = now.toISOString().slice(0, 10)
+  const formatLocalDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const monthStart = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
+  const today = formatLocalDate(now)
   const [fromDate, setFromDate] = useState(monthStart)
   const [toDate, setToDate] = useState(today)
 
@@ -2014,8 +2026,17 @@ function AdminDialog({
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-[11px] font-semibold text-text">Project
-                <select name="projectId" required className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs">
-                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                <select
+                  name="projectId"
+                  required
+                  disabled={projects.length === 0}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs disabled:opacity-60"
+                >
+                  {projects.length === 0 ? (
+                    <option value="">No projects available</option>
+                  ) : (
+                    projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)
+                  )}
                 </select>
               </label>
               <label className="text-[11px] font-semibold text-text">Assignee
@@ -2175,7 +2196,7 @@ function AdminDialog({
           </button>
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || (kind === 'task' && projects.length === 0)}
             className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
           >
             {busy ? 'Saving…' : 'Save'}

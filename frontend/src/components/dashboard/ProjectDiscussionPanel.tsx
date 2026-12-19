@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { MessageCircle, Send } from 'lucide-react'
 import { subscribeToProjectRoom, subscribeToRealtime } from '../../lib/realtime'
+import { isSafeAvatarUrl } from '../../lib/utils'
 import type { AuthUser } from '../../types/auth'
 import { workspaceService, type ProjectDiscussionMessage } from '../../services/workspaceService'
 
@@ -18,12 +19,22 @@ export function ProjectDiscussionPanel({
   const [messages, setMessages] = useState<ProjectDiscussionMessage[]>([])
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
+  const [prevProjectId, setPrevProjectId] = useState(projectId)
   const [busy, setBusy] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
+  const latestProjectIdRef = useRef(projectId)
+
+  if (prevProjectId !== projectId) {
+    setPrevProjectId(projectId)
+    setMessages([])
+    setError('')
+  }
 
   const refresh = useCallback(async () => {
+    const targetProjectId = projectId
     try {
-      const result = await workspaceService.projectDiscussion(projectId)
+      const result = await workspaceService.projectDiscussion(targetProjectId)
+      if (latestProjectIdRef.current !== targetProjectId) return
       setMessages((current) => {
         const merged = new Map([...result.items, ...current].map((message) => [message.id, message]))
         return [...merged.values()].sort(
@@ -32,11 +43,13 @@ export function ProjectDiscussionPanel({
       })
       setError('')
     } catch (cause) {
+      if (latestProjectIdRef.current !== targetProjectId) return
       setError(cause instanceof Error ? cause.message : 'Could not load the project discussion.')
     }
   }, [projectId])
 
   useEffect(() => {
+    latestProjectIdRef.current = projectId
     void Promise.resolve().then(refresh)
     const unsubscribeRealtime = subscribeToRealtime({
       onWorkspaceEvent: (event, payload) => {
@@ -112,8 +125,9 @@ export function ProjectDiscussionPanel({
       <div ref={listRef} className="min-h-40 flex-1 space-y-3 overflow-y-auto bg-slate-50/60 p-4">
         {messages.map((message) => {
           const isMine = Boolean(
-            (currentUser?.membershipId && message.authorMembershipId === currentUser.membershipId) ||
-              (currentUser?.fullName && message.authorName === currentUser.fullName),
+            currentUser?.membershipId && message.authorMembershipId
+              ? message.authorMembershipId === currentUser.membershipId
+              : currentUser?.fullName && message.authorName === currentUser.fullName,
           )
           const roleLabel = message.authorDesignation
             ? `${message.authorRole ? `${message.authorRole} · ` : ''}${message.authorDesignation}`
@@ -127,7 +141,7 @@ export function ProjectDiscussionPanel({
 
           return (
             <div key={message.id} className={`flex items-end gap-2 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
-              {message.authorAvatarUrl ? (
+              {isSafeAvatarUrl(message.authorAvatarUrl) ? (
                 <img
                   src={message.authorAvatarUrl}
                   alt={message.authorName}

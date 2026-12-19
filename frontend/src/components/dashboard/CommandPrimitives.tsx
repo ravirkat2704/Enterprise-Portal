@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { motion } from 'motion/react'
+import { isSafeAvatarUrl } from '../../lib/utils'
 import {
   Bell,
   Check,
@@ -42,7 +43,7 @@ export function MeridianMark({ className = 'size-4' }: { className?: string }) {
 }
 
 function AvatarBadge({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
-  if (avatarUrl) {
+  if (isSafeAvatarUrl(avatarUrl)) {
     return (
       <img
         src={avatarUrl}

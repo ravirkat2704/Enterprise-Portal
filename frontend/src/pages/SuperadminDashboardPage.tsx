@@ -224,10 +224,11 @@ export default function SuperadminDashboardPage() {
     let current = true
     const load = async () => {
       try {
-        if (section === 'Hierarchy') {
+        if (section === 'Hierarchy' || section === 'Projects & Tasks') {
           const result = await superadminService.hierarchy()
           if (current) setHierarchy(result.organizations)
-        } else if (section === 'Audit Log') {
+        }
+        if (section === 'Audit Log') {
           const result = await superadminService.auditLogs('limit=50')
           if (current) setAuditLogs(result.items)
         } else if (section === 'Platform Settings') {
@@ -263,6 +264,9 @@ export default function SuperadminDashboardPage() {
     let current = true
     const params = new URLSearchParams({ page: String(platformWorkPage), limit: '50' })
     if (platformWorkSearch) params.set('q', platformWorkSearch)
+    void Promise.resolve().then(() => {
+      if (current) setPlatformWorkLoading(true)
+    })
     Promise.all([superadminService.workProjects(params.toString()), superadminService.workTasks(params.toString())])
       .then(([projectsResult, tasksResult]) => {
         if (!current) return
@@ -346,7 +350,11 @@ export default function SuperadminDashboardPage() {
     if (slices.includes('plans')) tasks.push(superadminService.plans().then((r) => setPlans(r.items)))
     if (slices.includes('courses')) tasks.push(courseService.platformCatalog().then((r) => setCourses(r.items)))
     if (slices.includes('courseRequests')) tasks.push(courseService.platformRequests().then((r) => setCourseRequests(r.items)))
-    await Promise.all(tasks)
+    try {
+      await Promise.all(tasks)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not refresh platform data.')
+    }
   }
 
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
@@ -1390,7 +1398,9 @@ function PeopleView({
 }
 
 function HierarchyView({ hierarchy }: { hierarchy: PlatformHierarchyOrg[] }) {
-  const [openOrgId, setOpenOrgId] = useState<string | null>(() => hierarchy[0]?.organizationId ?? null)
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null | undefined>(undefined)
+  const openOrgId = selectedOrgId === undefined ? (hierarchy[0]?.organizationId ?? null) : selectedOrgId
+  const setOpenOrgId = (next: string | null) => setSelectedOrgId(next)
 
   return (
     <div className="grid gap-5 xl:grid-cols-[1.25fr_0.75fr]">
@@ -2361,46 +2371,57 @@ function CommandModalForm({
               <ModalField label="Storage (MB)" name="maxStorageMb" type="number" defaultValue={5120} placeholder="5120" required />
             </div>
           </>
-        ) : (
-          <>
-            <label className="block text-[11px] font-semibold text-text">
-              Organization
-              <select
-                name="organizationId"
+        ) : (() => {
+          const activeOrgs = organizations.filter((o) => o.status === 'active')
+          return (
+            <>
+              <label className="block text-[11px] font-semibold text-text">
+                Organization
+                <select
+                  name="organizationId"
+                  required
+                  disabled={activeOrgs.length === 0}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs text-text disabled:opacity-60"
+                >
+                  {activeOrgs.length === 0 ? (
+                    <option value="">No active organizations available</option>
+                  ) : (
+                    activeOrgs.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+              {activeOrgs.length === 0 && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] font-medium text-amber-900">
+                  Create or activate an organization first before inviting an Organization Admin.
+                </p>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ModalField label="First name" name="firstName" placeholder="First name" />
+                <ModalField label="Last name" name="lastName" placeholder="Last name" />
+              </div>
+              <ModalField
+                label="Work email"
+                name="email"
+                placeholder="admin@organization.com"
+                type="email"
                 required
-                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs text-text"
-              >
-                {organizations
-                  .filter((o) => o.status === 'active')
-                  .map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <ModalField label="First name" name="firstName" placeholder="First name" />
-              <ModalField label="Last name" name="lastName" placeholder="Last name" />
-            </div>
-            <ModalField
-              label="Work email"
-              name="email"
-              placeholder="admin@organization.com"
-              type="email"
-              required
-            />
-            <ModalField
-              label="Designation"
-              name="designation"
-              placeholder="Organization Admin"
-              defaultValue="Organization Admin"
-            />
-            <p className="rounded-xl border border-border bg-primary-soft p-3 text-[10px] leading-4 text-text">
-              The backend emails a temporary password and a single-use setup link. The invitee chooses a new password during onboarding.
-            </p>
-          </>
-        )}
+              />
+              <ModalField
+                label="Designation"
+                name="designation"
+                placeholder="Organization Admin"
+                defaultValue="Organization Admin"
+              />
+              <p className="rounded-xl border border-border bg-primary-soft p-3 text-[10px] leading-4 text-text">
+                The backend emails a temporary password and a single-use setup link. The invitee chooses a new password during onboarding.
+              </p>
+            </>
+          )
+        })()}
 
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <button
@@ -2412,7 +2433,7 @@ function CommandModalForm({
           </button>
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || (kind === 'invite' && organizations.filter((o) => o.status === 'active').length === 0)}
             className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
           >
             {busy

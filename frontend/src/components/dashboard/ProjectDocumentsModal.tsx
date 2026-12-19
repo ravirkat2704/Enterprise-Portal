@@ -30,6 +30,12 @@ export function ProjectDocumentsModal({
   const loading = Boolean(project && loadedProjectId !== project.id)
   const currentLoadError = project && loadError?.projectId === project.id ? loadError.message : null
   const projectId = project?.id
+  const [prevProjectId, setPrevProjectId] = useState(projectId)
+
+  if (prevProjectId !== projectId) {
+    setPrevProjectId(projectId)
+    setItems([])
+  }
 
   useEffect(() => {
     if (!projectId) return
@@ -39,6 +45,7 @@ export function ProjectDocumentsModal({
       .then((res) => {
         if (active) {
           setItems(res.items ?? [])
+          setLoadError(null)
         }
       }).catch((cause: unknown) => {
         if (active) {
@@ -65,6 +72,15 @@ export function ProjectDocumentsModal({
 
   async function handleUpload(file: File | undefined) {
     if (!file || !project) return
+    const allowedExt = /\.(pdf|png|jpe?g|webp|txt|csv|docx?|xlsx?)$/i
+    if (!allowedExt.test(file.name)) {
+      onNotice('Unsupported file type. Allowed: PDF, PNG, JPEG, WEBP, TXT, CSV, DOCX, XLSX.')
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      onNotice('Document must be 10 MB or smaller.')
+      return
+    }
     setUploading(true)
     try {
       const res = await workspaceService.uploadProjectAttachment(project.id, file)
@@ -103,6 +119,7 @@ export function ProjectDocumentsModal({
           <span>{uploading ? 'Uploading document…' : 'Choose document to upload'}</span>
           <input
             type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx"
             disabled={uploading}
             className="hidden"
             onChange={(event) => {

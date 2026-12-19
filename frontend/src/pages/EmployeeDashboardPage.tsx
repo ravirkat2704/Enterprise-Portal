@@ -143,7 +143,6 @@ export default function EmployeeDashboardPage() {
         setAccess('allowed')
         setView(account.organizationId ? 'Overview' : 'Courses')
         if (account.organizationId) void loadWorkspace(false)
-        else void loadCourses(false)
       })
       .catch(() => window.location.replace('/login'))
     return () => {
@@ -247,6 +246,17 @@ export default function EmployeeDashboardPage() {
     if (!selected) return
     const text = comment.trim()
     if (!text && !stagedFile) return
+    if (stagedFile) {
+      const allowedExt = /\.(pdf|png|jpe?g|webp|txt|csv|docx?|xlsx?)$/i
+      if (!allowedExt.test(stagedFile.name)) {
+        showNotice('Unsupported file type. Allowed: PDF, PNG, JPEG, WEBP, TXT, CSV, DOCX, XLSX.')
+        return
+      }
+      if (stagedFile.size > 10 * 1024 * 1024) {
+        showNotice('Attachment must be 10 MB or smaller.')
+        return
+      }
+    }
     setBusy(true)
     try {
       if (stagedFile) {
@@ -450,6 +460,7 @@ export default function EmployeeDashboardPage() {
           close={() => {
             setSelected(null)
             setComments([])
+            setComment('')
           }}
           busy={busy}
           comment={comment}
@@ -1171,6 +1182,7 @@ function TaskDialog({
               {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
               <input
                 type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx"
                 className="sr-only"
                 onChange={(event) => {
                   const file = event.target.files?.[0]
