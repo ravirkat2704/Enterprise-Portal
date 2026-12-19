@@ -204,7 +204,7 @@ export default function ManagerDashboardPage() {
     try {
       await workspaceService.transitionTaskStatus(task.id, target)
       announce(`Moved "${task.title}" to ${target.replaceAll('_', ' ')}.`)
-      void loadData(false)
+      await loadData(false)
     } catch (cause) {
       announce(cause instanceof Error ? cause.message : 'Could not move task.')
     } finally {
@@ -221,7 +221,7 @@ export default function ManagerDashboardPage() {
         approve ? { comment: 'Approved by Manager' } : { comment: 'Please review requested updates' },
       )
       announce(approve ? 'Task approved and completed.' : 'Changes requested from employee.')
-      void loadData(false)
+      await loadData(false)
     } catch (cause) {
       announce(cause instanceof Error ? cause.message : 'Could not update task review.')
     } finally {
@@ -249,7 +249,7 @@ export default function ManagerDashboardPage() {
       })
       setDialog(null)
       announce('Task created.')
-      void loadData(false)
+      await loadData(false)
     } catch (cause) {
       announce(cause instanceof Error ? cause.message : 'Failed to create task.')
     } finally {
@@ -263,7 +263,7 @@ export default function ManagerDashboardPage() {
     try {
       await workspaceService.managerRestrictEmployee(member.membershipId, nextAction, 'Manager action')
       announce(`${member.fullName}: ${nextAction}.`)
-      void loadData(false)
+      await loadData(false)
     } catch (cause) {
       announce(cause instanceof Error ? cause.message : 'Failed to update employee access.')
     }
@@ -287,7 +287,7 @@ export default function ManagerDashboardPage() {
     try {
       await courseService.decide(request.id, decision)
       announce(decision === 'approve' ? `${request.course?.name ?? 'Course'} assigned to ${request.employee.fullName}.` : 'Course request declined.')
-      void loadData(false)
+      await loadData(false)
     } catch (cause) {
       announce(cause instanceof Error ? cause.message : 'Could not update course request.')
     } finally {
@@ -327,7 +327,7 @@ export default function ManagerDashboardPage() {
   const navItems = menu.map((item) => ({
     ...item,
     ...(item.name === 'Review queue' ? { badge: reviewTasks.length } : {}),
-    ...(item.name === 'Course requests' ? { badge: courseRequests.length } : {}),
+    ...(item.name === 'Course requests' ? { badge: courseRequests.filter((r) => r.status === 'pending_manager').length } : {}),
   }))
 
   return (
@@ -564,7 +564,7 @@ function Overview({
   const pending = tasks.filter((task) => task.status === 'review')
   const openCount = tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled').length
   const highCount = tasks.filter(
-    (t) => (t.priority === 'high' || t.priority === 'critical') && t.status !== 'completed',
+    (t) => (t.priority === 'high' || t.priority === 'critical') && t.status !== 'completed' && t.status !== 'cancelled',
   ).length
 
   return (
@@ -734,7 +734,8 @@ function Overview({
                     tasks.filter(
                       (task) =>
                         task.assigneeMembershipId === member.membershipId &&
-                        task.status !== 'completed',
+                        task.status !== 'completed' &&
+                        task.status !== 'cancelled',
                     ).length
                   }{' '}
                   open
@@ -783,7 +784,8 @@ function Team({
             const openTasks = tasks.filter(
               (task) =>
                 task.assigneeMembershipId === member.membershipId &&
-                task.status !== 'completed',
+                task.status !== 'completed' &&
+                task.status !== 'cancelled',
             ).length
             return (
               <div key={member.membershipId} className="space-y-3 p-4">
@@ -844,7 +846,8 @@ function Team({
                       tasks.filter(
                         (task) =>
                           task.assigneeMembershipId === member.membershipId &&
-                          task.status !== 'completed',
+                          task.status !== 'completed' &&
+                          task.status !== 'cancelled',
                       ).length
                     }
                   </td>
@@ -1058,7 +1061,7 @@ function Reports({
         />
         <CommandMetricCard
           label="Open work"
-          value={metrics?.activeTasks ?? tasks.filter((t) => t.status !== 'completed').length}
+          value={metrics?.activeTasks ?? tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled').length}
           hint="Active tasks"
           icon={ClipboardList}
           accentClass="bg-bg text-text ring-indigo-400/30"
@@ -1251,13 +1254,18 @@ function ManagerDialog({
                 <select
                   name="projectId"
                   required
-                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+                  disabled={projects.length === 0}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs disabled:opacity-60"
                 >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
+                  {projects.length === 0 ? (
+                    <option value="">No projects assigned</option>
+                  ) : (
+                    projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </label>
               <label className="text-[11px] font-semibold text-text">
@@ -1301,7 +1309,7 @@ function ManagerDialog({
             Cancel
           </button>
           <button
-            disabled={busy}
+            disabled={busy || projects.length === 0}
             className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
           >
             {busy ? 'Saving…' : 'Create task'}

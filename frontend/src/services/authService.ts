@@ -1,5 +1,5 @@
 import type { AuthResult, AuthUser, RegisterInput } from '../types/auth'
-import { apiRequest } from './apiClient'
+import { ApiError, apiRequest } from './apiClient'
 
 function isAuthUser(value: unknown): value is AuthUser {
   if (typeof value !== 'object' || value === null) return false
@@ -44,16 +44,11 @@ export const authService = {
     let data: { user?: unknown }
     try {
       data = await apiRequest<{ user?: unknown }>('/auth/me')
-    } catch {
-      const refreshed = await apiRequest<{ user?: unknown }>('/auth/refresh', {
-        method: 'POST',
-        body: {},
-        skipAuthRefresh: true,
-      }).catch(() => null)
-      if (!refreshed || !isAuthUser(refreshed.user)) {
-        throw new Error('You are not signed in.')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        throw new Error('You are not signed in.', { cause: error })
       }
-      return refreshed.user
+      throw error
     }
     if (!isAuthUser(data.user)) {
       throw new Error('You are not signed in.')

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Camera, Trash2 } from 'lucide-react'
+import { isSafeAvatarUrl } from '../../lib/utils'
 import { authService } from '../../services/authService'
 import type { AuthUser } from '../../types/auth'
 import { CommandCard } from './CommandPrimitives'
@@ -52,8 +53,19 @@ export function AccountProfileCard({
   const [lastName, setLastName] = useState(initialLast)
   const [phone, setPhone] = useState((user?.phone ?? '').replace(/\D/g, '').slice(0, 10))
   const [designation, setDesignation] = useState(user?.designation ?? '')
+  const userSyncKey = `${user?.id ?? ''}|${user?.firstName ?? ''}|${user?.lastName ?? ''}|${user?.fullName ?? ''}|${user?.phone ?? ''}|${user?.designation ?? ''}|${user?.avatarUrl ?? ''}`
+  const [prevUserSyncKey, setPrevUserSyncKey] = useState(userSyncKey)
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? '')
   const [busy, setBusy] = useState(false)
+
+  if (prevUserSyncKey !== userSyncKey) {
+    setPrevUserSyncKey(userSyncKey)
+    setFirstName(user?.firstName ?? user?.fullName?.split(' ')[0] ?? '')
+    setLastName(user?.lastName ?? user?.fullName?.split(' ').slice(1).join(' ') ?? '')
+    setPhone((user?.phone ?? '').replace(/\D/g, '').slice(0, 10))
+    setDesignation(user?.designation ?? '')
+    setAvatarUrl(user?.avatarUrl ?? '')
+  }
 
   const initials =
     (user?.fullName || 'User')
@@ -66,6 +78,14 @@ export function AccountProfileCard({
 
   async function handleImagePick(file?: File) {
     if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      onNotice('Please choose a PNG, JPEG, or WEBP image.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      onNotice('Profile photo must be 5 MB or smaller.')
+      return
+    }
     try {
       const dataUrl = await resizeImageToDataUrl(file)
       setAvatarUrl(dataUrl)
@@ -102,7 +122,7 @@ export function AccountProfileCard({
     <CommandCard title={title} subtitle={subtitle} padded>
       <form onSubmit={(event) => void handleSubmit(event)} className="space-y-5">
         <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-slate-50/70 p-4">
-          {avatarUrl ? (
+          {isSafeAvatarUrl(avatarUrl) ? (
             <img
               src={avatarUrl}
               alt={user?.fullName || 'Profile'}

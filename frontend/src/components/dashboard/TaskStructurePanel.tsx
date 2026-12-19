@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Download, ExternalLink, Eye, FileText, History, MessageSquare, Paperclip, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react'
-import { resolveBackendDownloadUrl } from '../../services/apiClient'
+import { resolveBackendDownloadUrl, tryRefreshSession } from '../../services/apiClient'
 import {
   workspaceService,
   type TaskAttachmentRecord,
@@ -47,14 +47,29 @@ export function TaskStructurePanel({
   const [predecessorId, setPredecessorId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [prevTaskId, setPrevTaskId] = useState(task.id)
+  const latestTaskIdRef = useRef(task.id)
+
+  if (prevTaskId !== task.id) {
+    setPrevTaskId(task.id)
+    setRelationships(null)
+    setHistory([])
+    setAttachments([])
+    setComments([])
+    setPreviewDoc(null)
+    setPreviewText(null)
+    setError('')
+  }
 
   async function refresh() {
+    const targetTaskId = task.id
     const [related, audit, files, posts] = await Promise.all([
-      workspaceService.taskRelationships(task.id),
-      workspaceService.taskHistory(task.id),
-      workspaceService.taskAttachments(task.id),
-      showSubmissions ? workspaceService.taskComments(task.id) : Promise.resolve({ items: [] as TaskComment[] }),
+      workspaceService.taskRelationships(targetTaskId),
+      workspaceService.taskHistory(targetTaskId),
+      workspaceService.taskAttachments(targetTaskId),
+      showSubmissions ? workspaceService.taskComments(targetTaskId) : Promise.resolve({ items: [] as TaskComment[] }),
     ])
+    if (latestTaskIdRef.current !== targetTaskId) return
     setRelationships(related)
     setHistory(audit.items)
     setAttachments(files.items)
@@ -63,6 +78,7 @@ export function TaskStructurePanel({
 
   useEffect(() => {
     let active = true
+    latestTaskIdRef.current = task.id
     Promise.all([
       workspaceService.taskRelationships(task.id),
       workspaceService.taskHistory(task.id),
@@ -97,8 +113,14 @@ export function TaskStructurePanel({
         setPreviewText(null)
       }
     })
-    fetch(url, { credentials: 'include' })
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error('Could not load file preview.'))))
+    ;(async () => {
+      let res = await fetch(url, { credentials: 'include' })
+      if (res.status === 401 && (await tryRefreshSession())) {
+        res = await fetch(url, { credentials: 'include' })
+      }
+      if (!res.ok) throw new Error('Could not load file preview.')
+      return res.text()
+    })()
       .then((text) => {
         if (active) setPreviewText(text)
       })
@@ -289,14 +311,18 @@ export function TaskStructurePanel({
                     </div>
                   )}
 
-                  <a
-                    href={inlineUrl(previewDoc.id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3 py-1.5 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#eff6ff]"
-                  >
-                    <ExternalLink className="size-3.5" /> Open in New Tab
-                  </a>
+                  {['image/png', 'image/jpeg', 'image/webp', 'text/plain', 'text/csv', 'application/pdf'].includes(
+                    previewDoc.mimeType,
+                  ) && (
+                    <a
+                      href={inlineUrl(previewDoc.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white px-3 py-1.5 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#eff6ff]"
+                    >
+                      <ExternalLink className="size-3.5" /> Open in New Tab
+                    </a>
+                  )}
                   <a
                     href={downloadUrl(previewDoc.id)}
                     className="sr-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
@@ -328,6 +354,7 @@ export function TaskStructurePanel({
                   <iframe
                     title={previewDoc.originalName}
                     src={inlineUrl(previewDoc.id)}
+                    referrerPolicy="no-referrer"
                     className="h-full min-h-[75vh] w-full rounded-xl border border-border bg-white"
                   />
                 ) : previewDoc.mimeType.startsWith('text/') || previewDoc.mimeType === 'application/csv' ? (
@@ -354,14 +381,6 @@ export function TaskStructurePanel({
                         className="sr-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold"
                       >
                         <Download className="size-3.5" /> Open in System App / Download
-                      </a>
-                      <a
-                        href={inlineUrl(previewDoc.id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="sr-btn-glass inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold"
-                      >
-                        <ExternalLink className="size-3.5" /> Open in New Tab
                       </a>
                     </div>
                   </div>
