@@ -43,6 +43,7 @@ import {
 } from '../components/dashboard/DashboardCharts'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
+import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel'
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -1716,33 +1717,12 @@ function OrgSettings({
 
 function AdminActivity({ activity }: { activity: ActivityItem[] }) {
   return (
-    <CommandCard title="Organization Activity" subtitle="Recent changes within this workspace" padded>
-      <div className="space-y-2.5">
-        {activity.map((event) => (
-          <ActivityRow key={event.id} event={event} />
-        ))}
-        {activity.length === 0 && <CommandEmptyBlock text="No activity recorded yet." />}
-      </div>
-    </CommandCard>
-  )
-}
-
-function ActivityRow({ event }: { event: ActivityItem }) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-surface">
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-        <CalendarClock className="size-4" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <b className="block truncate text-xs text-text">{event.summary}</b>
-        <small className="mt-0.5 block truncate text-[10px] text-muted">
-          {event.action} {event.actorName ? `· by ${event.actorName}` : ''}
-        </small>
-      </span>
-      <small className="shrink-0 text-[9px] text-muted">
-        {new Date(event.createdAt).toLocaleString()}
-      </small>
-    </div>
+    <ActivityLedgerPanel
+      activity={activity}
+      title="Organization Activity"
+      subtitle="Recent changes within this workspace"
+      emptyText="No activity recorded yet."
+    />
   )
 }
 

@@ -31,6 +31,7 @@ import {
 } from '../components/dashboard/CommandPrimitives'
 import { GlassBarChart, GlassDonutChart } from '../components/dashboard/DashboardCharts'
 import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
+import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel'
 import { KanbanBoard } from '../components/dashboard/KanbanBoard'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -932,27 +933,12 @@ function MyProjects({ projects, tasks, onDiscuss }: { projects: ProjectRecord[];
 
 function ActivityFeed({ activity }: { activity: ActivityItem[] }) {
   return (
-    <CommandCard title="My Recent Work" subtitle="Your recorded task activity" padded>
-      <div className="space-y-3">
-        {activity.map((ev) => (
-          <div
-            key={ev.id}
-            className="flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-surface"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-              <Activity className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <b className="block truncate text-xs text-text">{ev.summary}</b>
-              <small className="text-[10px] text-muted">
-                {new Date(ev.createdAt).toLocaleString()}
-              </small>
-            </span>
-          </div>
-        ))}
-        {activity.length === 0 && <CommandEmptyBlock text="No activity yet." />}
-      </div>
-    </CommandCard>
+    <ActivityLedgerPanel
+      activity={activity}
+      title="My Recent Work"
+      subtitle="Your recorded task activity"
+      emptyText="No activity yet."
+    />
   )
 }
 
