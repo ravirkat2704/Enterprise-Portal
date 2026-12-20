@@ -163,7 +163,7 @@ export default function SuperadminDashboardPage() {
         superadminService.people('limit=100'),
         superadminService.hierarchy(),
         superadminService.invitations('limit=100'),
-        superadminService.auditLogs('limit=50'),
+        superadminService.auditLogs('limit=100'),
         superadminService.settings(),
         superadminService.plans(),
         courseService.platformCatalog(),
@@ -229,7 +229,7 @@ export default function SuperadminDashboardPage() {
           if (current) setHierarchy(result.organizations)
         }
         if (section === 'Audit Log') {
-          const result = await superadminService.auditLogs('limit=50')
+          const result = await superadminService.auditLogs('limit=100')
           if (current) setAuditLogs(result.items)
         } else if (section === 'Platform Settings') {
           const [cfg, result] = await Promise.all([superadminService.settings(), superadminService.plans()])
@@ -346,7 +346,7 @@ export default function SuperadminDashboardPage() {
     if (slices.includes('people')) tasks.push(superadminService.people('limit=100').then((r) => setPeople(r.items)))
     if (slices.includes('hierarchy')) tasks.push(superadminService.hierarchy().then((r) => setHierarchy(r.organizations)))
     if (slices.includes('invites')) tasks.push(superadminService.invitations('limit=100').then((r) => setInvitations(r.items)))
-    if (slices.includes('logs')) tasks.push(superadminService.auditLogs('limit=50').then((r) => setAuditLogs(r.items)))
+    if (slices.includes('logs')) tasks.push(superadminService.auditLogs('limit=100').then((r) => setAuditLogs(r.items)))
     if (slices.includes('plans')) tasks.push(superadminService.plans().then((r) => setPlans(r.items)))
     if (slices.includes('courses')) tasks.push(courseService.platformCatalog().then((r) => setCourses(r.items)))
     if (slices.includes('courseRequests')) tasks.push(courseService.platformRequests().then((r) => setCourseRequests(r.items)))
@@ -1629,6 +1629,18 @@ function InvitationsView({
   )
 }
 
+function formatAuditAction(action: string): string {
+  return action
+    .replace(/[._]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
+function toLocalDateKey(value: string): string {
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function AuditLogView({
   logs,
   scopeFilter,
@@ -1638,6 +1650,32 @@ function AuditLogView({
   scopeFilter: 'all' | 'platform' | 'organization'
   setScopeFilter: (v: 'all' | 'platform' | 'organization') => void
 }) {
+  const [selectedDate, setSelectedDate] = useState('')
+  const [page, setPage] = useState(1)
+  const [prevFilterKey, setPrevFilterKey] = useState(`${scopeFilter}|${selectedDate}`)
+  const pageSize = 10
+
+  const filterKey = `${scopeFilter}|${selectedDate}`
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey)
+    setPage(1)
+  }
+
+  const dateFilteredLogs = useMemo(() => {
+    if (!selectedDate) return logs
+    return logs.filter((log) => toLocalDateKey(log.createdAt) === selectedDate)
+  }, [logs, selectedDate])
+
+  const totalPages = Math.max(1, Math.ceil(dateFilteredLogs.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pagedLogs = useMemo(() => {
+    const start = (currentPage - 1) * pageSize
+    return dateFilteredLogs.slice(start, start + pageSize)
+  }, [dateFilteredLogs, currentPage])
+
+  const rangeStart = dateFilteredLogs.length === 0 ? 0 : (currentPage - 1) * pageSize + 1
+  const rangeEnd = Math.min(currentPage * pageSize, dateFilteredLogs.length)
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1645,9 +1683,10 @@ function AuditLogView({
           {(['all', 'platform', 'organization'] as const).map((sc) => (
             <button
               key={sc}
+              type="button"
               onClick={() => setScopeFilter(sc)}
               className={
-                'rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition ' +
+                'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ' +
                 (scopeFilter === sc
                   ? 'bg-primary text-white shadow-xs'
                   : 'text-text hover:bg-bg')
@@ -1657,41 +1696,114 @@ function AuditLogView({
             </button>
           ))}
         </div>
-        <span className="text-[11px] font-medium text-muted">{logs.length} events shown</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">
+            <span className="text-muted">Date</span>
+            <input
+              type="date"
+              aria-label="Filter audit trail by date"
+              value={selectedDate}
+              onChange={(event) => setSelectedDate(event.target.value)}
+              className="bg-transparent text-xs font-semibold text-text outline-none"
+            />
+          </label>
+          {selectedDate && (
+            <button
+              type="button"
+              onClick={() => setSelectedDate('')}
+              className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text"
+            >
+              Show all dates
+            </button>
+          )}
+          <span className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted tabular-nums">
+            {dateFilteredLogs.length === 0
+              ? '0 events'
+              : `${rangeStart}–${rangeEnd} of ${dateFilteredLogs.length} events`}
+          </span>
+        </div>
       </div>
 
-      <CommandCard title="Security & Audit Log" subtitle="Append-only administrative trail">
-        <div className="divide-y divide-border px-4 sm:px-5">
-          {logs.map((log) => (
+      <CommandCard
+        title="Security & Audit Log"
+        subtitle={
+          selectedDate
+            ? `Showing trail for ${new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
+            : 'Append-only administrative trail · All dates'
+        }
+      >
+        <div className="divide-y divide-border px-4 sm:px-6">
+          {pagedLogs.map((log) => (
             <div
               key={log.id}
-              className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:gap-3"
+              className="flex flex-col gap-2.5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
             >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-                  <ClipboardList className="size-4" />
+              <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+                  <ClipboardList className="size-4.5" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <b className="truncate text-xs text-text">{log.action}</b>
-                    <span className="rounded-full bg-bg px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-text">
+                    <b className="truncate text-sm font-semibold text-text">
+                      {formatAuditAction(log.action)}
+                    </b>
+                    <span className="rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-text">
                       {log.scope}
                     </span>
                   </div>
-                  <small className="mt-1 block truncate text-[10px] text-muted">
-                    {log.targetType} {log.targetId ? `(${log.targetId})` : ''} · by{' '}
+                  <p className="mt-1 truncate text-xs text-muted">
                     {log.actorEmail ?? log.actorRole}
+                    {' · '}
+                    <span className="capitalize">{log.targetType}</span>
                     {log.reason ? ` · ${log.reason}` : ''}
-                  </small>
+                  </p>
                 </div>
               </div>
-              <small className="pl-12 text-[10px] text-muted sm:pl-0 sm:shrink-0">
-                {new Date(log.createdAt).toLocaleString()}
-              </small>
+              <time className="pl-13 text-xs font-medium text-muted sm:shrink-0 sm:pl-0 tabular-nums">
+                {new Date(log.createdAt).toLocaleString(undefined, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}
+              </time>
             </div>
           ))}
-          {logs.length === 0 && <CommandEmptyBlock text="No audit events recorded yet." />}
+          {pagedLogs.length === 0 && (
+            <CommandEmptyBlock
+              text={
+                selectedDate
+                  ? 'No audit events recorded on this date.'
+                  : 'No audit events recorded yet.'
+              }
+            />
+          )}
         </div>
+
+        {dateFilteredLogs.length > pageSize && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-slate-50/60 px-4 py-3 sm:px-6">
+            <span className="text-xs font-medium text-muted tabular-nums">
+              Page {currentPage} of {totalPages}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="sr-btn-glass rounded-xl px-3.5 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="sr-btn-glass rounded-xl px-3.5 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </CommandCard>
     </div>
   )
