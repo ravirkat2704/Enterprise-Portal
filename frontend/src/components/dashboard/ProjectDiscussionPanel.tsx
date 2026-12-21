@@ -3,6 +3,7 @@ import { MessageCircle, Send } from 'lucide-react'
 import { subscribeToProjectRoom, subscribeToRealtime } from '../../lib/realtime'
 import { isSafeAvatarUrl } from '../../lib/utils'
 import type { AuthUser } from '../../types/auth'
+import { authService } from '../../services/authService'
 import { workspaceService, type ProjectDiscussionMessage } from '../../services/workspaceService'
 
 export function ProjectDiscussionPanel({
@@ -21,6 +22,7 @@ export function ProjectDiscussionPanel({
   const [error, setError] = useState('')
   const [prevProjectId, setPrevProjectId] = useState(projectId)
   const [busy, setBusy] = useState(false)
+  const [realtimeConnected, setRealtimeConnected] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const latestProjectIdRef = useRef(projectId)
 
@@ -65,14 +67,29 @@ export function ProjectDiscussionPanel({
       },
     })
     const unsubscribeProjectRoom = subscribeToProjectRoom(projectId, {
-      onSubscribed: () => void refresh(),
-      onError: setError,
+      onSubscribed: () => {
+        setRealtimeConnected(true)
+        void refresh()
+      },
+      onDisconnected: () => setRealtimeConnected(false),
+      onError: (message) => {
+        setRealtimeConnected(false)
+        setError(message)
+      },
     })
     return () => {
       unsubscribeProjectRoom()
       unsubscribeRealtime()
     }
   }, [projectId, refresh])
+
+  useEffect(() => {
+    if (realtimeConnected) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh()
+    }, 2500)
+    return () => window.clearInterval(timer)
+  }, [realtimeConnected, refresh])
 
   useEffect(() => {
     if (listRef.current) {
@@ -86,6 +103,14 @@ export function ProjectDiscussionPanel({
     if (!nextBody) return
     setBusy(true)
     try {
+      if (currentUser?.id) {
+        const signedInUser = await authService.currentUser()
+        if (signedInUser.id !== currentUser.id) {
+          throw new Error(
+            'This browser session is signed in as another account. Your message was not sent. Use a separate browser profile for the other account.',
+          )
+        }
+      }
       const created = await workspaceService.postProjectDiscussion(projectId, nextBody)
       setBody('')
       setMessages((prev) => {

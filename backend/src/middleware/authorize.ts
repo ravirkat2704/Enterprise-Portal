@@ -99,7 +99,7 @@ export function requireOrganizationAccess(options: OrganizationAccessOptions = {
           action: 'superadmin.organization_scoped_access',
           targetType: 'organization',
           targetId: organization._id.toString(),
-          metadata: { method: request.method, path: request.originalUrl },
+          metadata: { method: request.method, path: request.path },
           requestId: request.requestId,
           ipAddress: request.ip,
           userAgent: request.get('user-agent'),

@@ -16,7 +16,7 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().default('http://localhost:5173'),
   CORS_ORIGINS: z.string().default('http://127.0.0.1:5173'),
   INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(48),
-  DEFAULT_ORGANIZATION_SIGNUP: z.enum(['invite-only', 'open']).default('open'),
+  DEFAULT_ORGANIZATION_SIGNUP: z.enum(['invite-only', 'open']).default('invite-only'),
   UPLOAD_DIR: z.string().default('./storage/uploads'),
   EXPORT_DIR: z.string().default('./storage/exports'),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024).max(52_428_800).default(10 * 1024 * 1024),

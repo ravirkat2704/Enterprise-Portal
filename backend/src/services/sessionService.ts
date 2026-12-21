@@ -6,8 +6,6 @@ import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
 import { AppError } from '../utils/errors.js'
 
-const ACCESS_COOKIE_MAX_AGE_MS = 15 * 60 * 1000
-
 export interface SessionMetadata {
   ipAddress?: string
   userAgent?: string
@@ -37,11 +35,16 @@ export function signAccessToken(userId: string, isSuperadmin: boolean): string {
 
 export function setAuthCookies(response: Response, session: IssuedSession): void {
   const isProd = process.env.NODE_ENV === 'production'
+  const decodedAccessToken = jwt.decode(session.accessToken)
+  const accessTokenExpiresAt =
+    decodedAccessToken && typeof decodedAccessToken === 'object' && typeof decodedAccessToken.exp === 'number'
+      ? decodedAccessToken.exp * 1000
+      : Date.now()
   response.cookie('accessToken', session.accessToken, {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax',
-    maxAge: ACCESS_COOKIE_MAX_AGE_MS,
+    maxAge: Math.max(0, accessTokenExpiresAt - Date.now()),
     path: '/',
   })
   response.cookie('refreshToken', session.refreshToken, {
