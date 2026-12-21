@@ -7,6 +7,7 @@ const backendRoot = path.join(root, 'backend')
 const frontendRoot = path.join(root, 'frontend')
 const backendPort = Number(process.env.PORT || 5000)
 const backendOrigin = `http://127.0.0.1:${backendPort}`
+const frontendOrigin = 'http://localhost:5173'
 const children = new Set()
 let stopping = false
 
@@ -56,21 +57,65 @@ async function waitForBackend(child) {
   if (!stopping) throw new Error('Backend did not become healthy within 2 minutes. Check MongoDB and backend/.env.')
 }
 
+async function backendIsReady() {
+  try {
+    const response = await fetch(`${backendOrigin}/api/health`, { signal: AbortSignal.timeout(1500) })
+    if (!response.ok) return false
+    const health = await response.json().catch(() => null)
+    return health?.status === 'ok' && health?.database === 'connected'
+  } catch {
+    return false
+  }
+}
+
+async function frontendIsReady() {
+  try {
+    const response = await fetch(`${frontendOrigin}/@vite/client`, { signal: AbortSignal.timeout(1500) })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+async function waitForFrontend(child) {
+  const deadline = Date.now() + 30_000
+  while (!stopping && Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error('Frontend stopped before becoming ready.')
+    if (await frontendIsReady()) return
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  if (!stopping) throw new Error('Frontend did not become ready at http://localhost:5173.')
+}
+
 try {
-  const backend = startNode('Backend', backendRoot, [
-    path.join(backendRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
-    'watch',
-    'src/server.ts',
-  ])
-  await waitForBackend(backend)
-  if (!stopping) {
+  let backend
+  if (await backendIsReady()) {
+    console.log(`Reusing healthy backend at ${backendOrigin}/api`)
+  } else {
+    backend = startNode('Backend', backendRoot, [
+      path.join(backendRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+      'watch',
+      'src/server.ts',
+    ])
+    await waitForBackend(backend)
     console.log(`Backend ready at ${backendOrigin}/api`)
-    startNode(
+  }
+
+  if (await frontendIsReady()) {
+    console.log(`Reusing frontend at ${frontendOrigin}`)
+  } else {
+    const frontend = startNode(
       'Frontend',
       frontendRoot,
-      [path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js'), '--host', '127.0.0.1'],
+      [
+        path.join(frontendRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
+        '--host',
+        '127.0.0.1',
+        '--strictPort',
+      ],
       { VITE_BACKEND_ORIGIN: backendOrigin },
     )
+    await waitForFrontend(frontend)
     console.log('Frontend starting at http://127.0.0.1:5173')
   }
 } catch (error) {
