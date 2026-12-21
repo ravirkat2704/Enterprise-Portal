@@ -87,7 +87,7 @@ export function ProjectDiscussionPanel({
     if (realtimeConnected) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
-    }, 2500)
+    }, 10_000)
     return () => window.clearInterval(timer)
   }, [realtimeConnected, refresh])
 

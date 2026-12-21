@@ -33,6 +33,7 @@ const activityEventSchema = new Schema<ActivityEventDocument>(
 
 activityEventSchema.index({ organizationId: 1, createdAt: -1 })
 activityEventSchema.index({ scope: 1, createdAt: -1 })
+activityEventSchema.index({ createdAt: -1 })
 
 export const ActivityEventModel: Model<ActivityEventDocument> =
   mongoose.models.ActivityEvent ||

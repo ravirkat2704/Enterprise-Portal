@@ -23,7 +23,7 @@ import { ProjectModel } from '../models/Project.js'
 import { TaskModel } from '../models/Task.js'
 import { UserModel } from '../models/User.js'
 import type { AuthContext } from '../types/express.js'
-import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
+import { constantTimeStringEqual, generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
 import { AppError } from '../utils/errors.js'
 import { readPrivateObject, storePrivateObject } from './privateStorageService.js'
 import { escapeCsvField, escapeSpreadsheetCell } from '../utils/sanitize.js'
@@ -439,7 +439,7 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
         const firstLink = links[0]
         if (firstLink) {
           target.value = {
-            text: links.map((l) => l.label).join('\n'),
+            text: escapeSpreadsheetCell(links.map((l) => l.label).join('\n')),
             hyperlink: firstLink.url,
             tooltip: 'Open document in browser',
           }
@@ -734,8 +734,10 @@ export async function downloadExportJob(
     }
   }
 
-  if (rawToken && job.downloadTokenHash && sha256Hex(rawToken) !== job.downloadTokenHash) {
-    throw new AppError(403, 'Invalid export download token.', 'INVALID_EXPORT_TOKEN')
+  if (job.downloadTokenHash) {
+    if (!rawToken || !constantTimeStringEqual(sha256Hex(rawToken), job.downloadTokenHash)) {
+      throw new AppError(403, 'Invalid export download token.', 'INVALID_EXPORT_TOKEN')
+    }
   }
 
   return {

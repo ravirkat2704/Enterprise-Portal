@@ -182,17 +182,18 @@ export async function getManagerDashboardAnalytics(
     }
   }
 
-  const taskSummary = await summarizeTasks(taskMatch)
-
-  const memberTaskRows = directReports.length
-    ? await TaskModel.find({
-        ...taskMatch,
-        assigneeMembershipId: { $in: directReports.map((member) => member._id) },
-        deletedAt: { $exists: false },
-      })
-        .select('assigneeMembershipId status deadline startedAt completedAt createdAt')
-        .lean()
-    : []
+  const [taskSummary, memberTaskRows] = await Promise.all([
+    summarizeTasks(taskMatch),
+    directReports.length
+      ? TaskModel.find({
+          ...taskMatch,
+          assigneeMembershipId: { $in: directReports.map((member) => member._id) },
+          deletedAt: { $exists: false },
+        })
+          .select('assigneeMembershipId status deadline startedAt completedAt createdAt')
+          .lean()
+      : Promise.resolve([]),
+  ])
   const tasksByMember = new Map<string, typeof memberTaskRows>()
   for (const task of memberTaskRows) {
     const key = task.assigneeMembershipId?.toString()

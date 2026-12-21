@@ -21,3 +21,9 @@ export function isSafeAvatarUrl(url?: string | null): url is string {
     return false
   }
 }
+
+export function navigateTo(pathname: string): void {
+  if (window.location.pathname === pathname) return
+  window.history.pushState({}, '', pathname)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}

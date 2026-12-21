@@ -140,15 +140,17 @@ export async function listOrganizationProjects(
     if (!membershipId) {
       throw new AppError(403, 'Organization membership is required.', 'FORBIDDEN')
     }
-    const memberProjectIds = await ProjectMemberModel.distinct('projectId', {
-      organizationId: orgObjectId,
-      membershipId,
-    })
-    const taskProjectIds = await TaskModel.distinct('projectId', {
-      organizationId: orgObjectId,
-      assigneeMembershipId: membershipId,
-      deletedAt: { $exists: false },
-    })
+    const [memberProjectIds, taskProjectIds] = await Promise.all([
+      ProjectMemberModel.distinct('projectId', {
+        organizationId: orgObjectId,
+        membershipId,
+      }),
+      TaskModel.distinct('projectId', {
+        organizationId: orgObjectId,
+        assigneeMembershipId: membershipId,
+        deletedAt: { $exists: false },
+      }),
+    ])
     filter.$or = [
       { managerMembershipId: membershipId },
       { _id: { $in: [...memberProjectIds, ...taskProjectIds] } },
@@ -705,12 +707,12 @@ export async function deleteProjectAttachment(
   }).select('+storageKey')
   if (!attachment) throw new AppError(404, 'Project attachment not found.', 'NOT_FOUND')
 
-  await deletePrivateUpload(attachment.storageKey)
   await AttachmentModel.deleteOne({ _id: attachment._id })
-  project.documents = project.documents.filter(
-    (document) => document.attachmentId.toString() !== attachment._id.toString(),
+  await ProjectModel.updateOne(
+    { _id: project._id },
+    { $pull: { documents: { attachmentId: attachment._id } } },
   )
-  await project.save()
+  await deletePrivateUpload(attachment.storageKey)
 
   emitWorkspaceEvent(project.organizationId.toString(), project._id.toString(), 'project:updated', {
     id: project._id.toString(),

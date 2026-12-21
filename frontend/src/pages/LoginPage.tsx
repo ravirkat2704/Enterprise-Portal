@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { navigateTo } from '../lib/utils'
 import { ArrowRight, Mail } from 'lucide-react'
 import AuthLayout, {
   AuthFooterCard,
@@ -29,19 +30,19 @@ export default function LoginPage() {
     try {
       const result = await authService.login(email.trim(), password)
       if (result.user?.role === 'superadmin') {
-        window.location.assign('/superadmin-dashboard')
+        navigateTo('/superadmin-dashboard')
         return
       }
       if (result.user?.role === 'employee') {
-        window.location.assign('/employee-dashboard')
+        navigateTo('/employee-dashboard')
         return
       }
       if (result.user?.role === 'admin') {
-        window.location.assign('/admin-dashboard')
+        navigateTo('/admin-dashboard')
         return
       }
       if (result.user?.role === 'manager') {
-        window.location.assign('/manager-dashboard')
+        navigateTo('/manager-dashboard')
         return
       }
       setMessage('We could not identify your workspace role. Contact your platform administrator.')

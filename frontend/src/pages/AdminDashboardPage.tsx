@@ -195,11 +195,20 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     if (access !== 'allowed' || !user?.organizationId) return
     const orgId = user.organizationId
-    return subscribeToRealtime({
-      onWorkspaceEvent: () => {
-        void loadOrganization(orgId, false)
+    let timer: number | undefined
+    const unsubscribe = subscribeToRealtime({
+      onWorkspaceEvent: (event) => {
+        if (event === 'discussion:message') return
+        if (timer) window.clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          void loadOrganization(orgId, false)
+        }, 400)
       },
     })
+    return () => {
+      if (timer) window.clearTimeout(timer)
+      unsubscribe()
+    }
   }, [access, loadOrganization, user?.organizationId])
 
   const deferredQuery = useDeferredValue(query)

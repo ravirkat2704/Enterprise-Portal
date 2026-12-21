@@ -168,11 +168,20 @@ export default function ManagerDashboardPage() {
 
   useEffect(() => {
     if (access !== 'allowed') return
-    return subscribeToRealtime({
-      onWorkspaceEvent: () => {
-        void loadData(false)
+    let timer: number | undefined
+    const unsubscribe = subscribeToRealtime({
+      onWorkspaceEvent: (event) => {
+        if (event === 'discussion:message') return
+        if (timer) window.clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          void loadData(false)
+        }, 400)
       },
     })
+    return () => {
+      if (timer) window.clearTimeout(timer)
+      unsubscribe()
+    }
   }, [access, loadData])
 
   useEffect(() => {

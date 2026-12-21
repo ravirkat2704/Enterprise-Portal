@@ -1023,7 +1023,7 @@ function LiveClock() {
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000)
+    const timer = window.setInterval(() => setNow(new Date()), 15_000)
     return () => window.clearInterval(timer)
   }, [])
 

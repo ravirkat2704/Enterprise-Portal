@@ -21,13 +21,6 @@ export function csrfProtection(request: Request, response: Response, next: NextF
     return
   }
 
-  const origin = request.get('origin')
-  const referer = request.get('referer')
-  if (!origin && !referer) {
-    next()
-    return
-  }
-
   const headerToken = request.get('x-csrf-token')
   const cookieToken = request.cookies?.csrfToken
 

@@ -19,7 +19,7 @@ const refreshSessionSchema = new Schema<RefreshSessionDocument>(
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     tokenHash: { type: String, required: true, unique: true, select: false },
     familyId: { type: String, required: true, index: true },
-    expiresAt: { type: Date, required: true, index: true },
+    expiresAt: { type: Date, required: true },
     revokedAt: { type: Date },
     revokedReason: { type: String, trim: true, maxlength: 120 },
     replacedByTokenHash: { type: String, select: false },
@@ -30,6 +30,7 @@ const refreshSessionSchema = new Schema<RefreshSessionDocument>(
 )
 
 refreshSessionSchema.index({ userId: 1, revokedAt: 1, expiresAt: 1 })
+refreshSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
 export const RefreshSessionModel: Model<RefreshSessionDocument> =
   mongoose.models.RefreshSession ||

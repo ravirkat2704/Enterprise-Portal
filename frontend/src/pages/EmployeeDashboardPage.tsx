@@ -159,12 +159,21 @@ export default function EmployeeDashboardPage() {
 
   useEffect(() => {
     if (access !== 'allowed') return
-    return subscribeToRealtime({
-      onWorkspaceEvent: () => {
-        if (view === 'Courses') void loadCourses(false)
-        if (user?.organizationId) void loadWorkspace(false)
+    let timer: number | undefined
+    const unsubscribe = subscribeToRealtime({
+      onWorkspaceEvent: (event) => {
+        if (event === 'discussion:message') return
+        if (timer) window.clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          if (view === 'Courses') void loadCourses(false)
+          if (user?.organizationId) void loadWorkspace(false)
+        }, 400)
       },
     })
+    return () => {
+      if (timer) window.clearTimeout(timer)
+      unsubscribe()
+    }
   }, [access, loadCourses, loadWorkspace, user?.organizationId, view])
 
   useEffect(() => {

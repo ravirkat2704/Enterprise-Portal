@@ -344,7 +344,7 @@ export async function acceptInvitation(
 
     let user = await UserModel.findOne({ email: invitation.email })
     if (user) {
-      if (user.isSuperadmin || user.deletedAt || user.accountStatus === 'blocked') {
+      if (user.isSuperadmin || user.deletedAt || user.accountStatus !== 'active') {
         await rollbackConsumption()
         throw new AppError(403, 'This account is not eligible to accept invitations.', 'FORBIDDEN')
       }
@@ -542,6 +542,12 @@ export async function resendInvitation(
   }
 
   const env = getEnv()
+  const prevState = {
+    tokenHash: invitation.tokenHash,
+    temporaryPasswordHash: invitation.temporaryPasswordHash,
+    expiresAt: invitation.expiresAt,
+    status: invitation.status,
+  }
   const rawToken = generateOpaqueToken(32)
   const temporaryPassword = generateOpaqueToken(12)
   invitation.tokenHash = sha256Hex(rawToken)
@@ -556,15 +562,25 @@ export async function resendInvitation(
     .join(' ')
     .trim()
 
-  const delivery = await sendInvitationEmail({
-    to: invitation.email,
-    recipientName,
-    organizationName: organization.name,
-    role: invitation.role,
-    setupUrl,
-    temporaryPassword,
-    expiresHours: env.INVITATION_TTL_HOURS,
-  })
+  let delivery
+  try {
+    delivery = await sendInvitationEmail({
+      to: invitation.email,
+      recipientName,
+      organizationName: organization.name,
+      role: invitation.role,
+      setupUrl,
+      temporaryPassword,
+      expiresHours: env.INVITATION_TTL_HOURS,
+    })
+  } catch (error) {
+    invitation.tokenHash = prevState.tokenHash
+    invitation.temporaryPasswordHash = prevState.temporaryPasswordHash
+    invitation.expiresAt = prevState.expiresAt
+    invitation.status = prevState.status
+    await invitation.save().catch(() => undefined)
+    throw error
+  }
 
   await recordAuditLog({
     scope: actor.isSuperadmin ? 'platform' : 'organization',

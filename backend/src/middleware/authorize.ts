@@ -90,7 +90,7 @@ export function requireOrganizationAccess(options: OrganizationAccessOptions = {
         if (organization.status === 'archived' && !allowArchivedRead) {
           throw new AppError(403, 'This organization is archived.', 'ORGANIZATION_ARCHIVED')
         }
-        await recordAuditLog({
+        void recordAuditLog({
           scope: 'platform',
           organizationId: organization._id,
           actorUserId: auth.userId,
@@ -103,7 +103,7 @@ export function requireOrganizationAccess(options: OrganizationAccessOptions = {
           requestId: request.requestId,
           ipAddress: request.ip,
           userAgent: request.get('user-agent'),
-        })
+        }).catch(() => undefined)
         request.orgContext = { organization, isSuperadmin: true }
         next()
         return
@@ -113,11 +113,14 @@ export function requireOrganizationAccess(options: OrganizationAccessOptions = {
         throw new AppError(403, 'This organization is inactive or archived.', 'ORGANIZATION_INACTIVE')
       }
 
-      const membership = await MembershipModel.findOne({
-        organizationId: organization._id,
-        userId: auth.userId,
-        status: 'active',
-      })
+      const membership =
+        auth.membership && auth.organizationId === organization._id.toString()
+          ? auth.membership
+          : await MembershipModel.findOne({
+              organizationId: organization._id,
+              userId: auth.userId,
+              status: 'active',
+            })
 
       if (!membership) {
         throw new AppError(

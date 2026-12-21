@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireAuth } from '../middleware/authenticate.js'
 import { requireOrganizationAccess } from '../middleware/authorize.js'
 import { csrfProtection } from '../middleware/csrf.js'
+import { uploadRateLimiter } from '../middleware/rateLimiters.js'
 import { validateBody } from '../middleware/validate.js'
 import {
   addProjectMember,
@@ -74,6 +75,7 @@ router.get(
 
 router.post(
   '/:projectId/attachments',
+  uploadRateLimiter,
   upload.single('file'),
   asyncHandler(async (request, response) => {
     if (!request.file) throw new AppError(400, 'A file is required.', 'FILE_REQUIRED')

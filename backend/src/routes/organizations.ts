@@ -5,6 +5,8 @@ import { requireOrganizationAccess } from '../middleware/authorize.js'
 import { csrfProtection } from '../middleware/csrf.js'
 import { exportRateLimiter, invitationRateLimiter } from '../middleware/rateLimiters.js'
 import { validateBody } from '../middleware/validate.js'
+import { ProjectModel } from '../models/Project.js'
+import { ProjectMemberModel } from '../models/ProjectMember.js'
 import { TaskModel } from '../models/Task.js'
 import { getOrganizationAnalytics } from '../services/analyticsService.js'
 import { createExportJob } from '../services/exportService.js'
@@ -342,8 +344,23 @@ router.get(
       organizationId: orgObjectId,
       deletedAt: { $exists: false },
     }
-    if (request.auth!.membership?.role === 'employee') {
-      filter.assigneeMembershipId = request.auth!.membership._id
+    const membership = request.orgContext?.membership
+    if (membership?.role === 'employee') {
+      filter.assigneeMembershipId = membership._id
+    } else if (membership?.role === 'manager') {
+      const [managedIds, memberProjectIds] = await Promise.all([
+        ProjectModel.find({
+          organizationId: orgObjectId,
+          managerMembershipId: membership._id,
+          deletedAt: { $exists: false },
+        }).distinct('_id'),
+        ProjectMemberModel.find({
+          organizationId: orgObjectId,
+          membershipId: membership._id,
+          status: 'active',
+        }).distinct('projectId'),
+      ])
+      filter.projectId = { $in: [...managedIds, ...memberProjectIds] }
     }
     if (typeof request.query.status === 'string') {
       filter.status = request.query.status

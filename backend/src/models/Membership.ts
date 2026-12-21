@@ -50,6 +50,7 @@ const membershipSchema = new Schema<MembershipDocument>(
 )
 
 membershipSchema.index({ organizationId: 1, userId: 1 }, { unique: true })
+membershipSchema.index({ userId: 1, status: 1, createdAt: 1 })
 membershipSchema.index({ organizationId: 1, role: 1, status: 1 })
 membershipSchema.index({ organizationId: 1, managerMembershipId: 1, status: 1 })
 membershipSchema.index({ organizationId: 1, departmentId: 1, status: 1 })
