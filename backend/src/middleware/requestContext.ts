@@ -17,7 +17,7 @@ export function requestContext(request: Request, response: Response, next: NextF
     logger.debug('HTTP request completed', {
       requestId,
       method: request.method,
-      path: request.originalUrl,
+      path: request.path,
       statusCode: response.statusCode,
       durationMs: Date.now() - startedAt,
     })

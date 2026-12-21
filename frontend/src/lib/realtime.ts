@@ -8,6 +8,7 @@ export type RealtimeHandlers = {
 
 export type ProjectRoomHandlers = {
   onSubscribed?: () => void
+  onDisconnected?: () => void
   onError?: (message: string) => void
 }
 
@@ -46,6 +47,16 @@ function getSocket(): Socket {
     sharedSocket.on('connect', () => {
       for (const projectId of projectRooms.keys()) {
         joinProjectRoom(sharedSocket!, projectId)
+      }
+    })
+    sharedSocket.on('disconnect', () => {
+      for (const handlers of projectRooms.values()) {
+        for (const handler of handlers) handler.onDisconnected?.()
+      }
+    })
+    sharedSocket.on('connect_error', () => {
+      for (const handlers of projectRooms.values()) {
+        for (const handler of handlers) handler.onDisconnected?.()
       }
     })
   }

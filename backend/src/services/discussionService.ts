@@ -9,13 +9,35 @@ import { parsePagination } from '../utils/pagination.js'
 import { toObjectId } from '../utils/validation.js'
 import { AppError } from '../utils/errors.js'
 
+async function actorForDiscussionOrganization(actor: AuthContext, organizationId: string): Promise<AuthContext> {
+  if (actor.isSuperadmin) return actor
+
+  const membership = await MembershipModel.findOne({
+    organizationId: toObjectId(organizationId, 'organizationId'),
+    userId: toObjectId(actor.userId, 'actorUserId'),
+    status: 'active',
+  })
+  if (!membership) {
+    throw new AppError(403, 'Active organization membership is required.', 'FORBIDDEN')
+  }
+
+  return {
+    ...actor,
+    role: membership.role,
+    organizationId: membership.organizationId.toString(),
+    membershipId: membership._id.toString(),
+    membership,
+  }
+}
+
 export async function listProjectDiscussion(
   actor: AuthContext,
   organizationId: string,
   projectId: string,
   query: Record<string, unknown>,
 ) {
-  const project = await assertProjectReadableByActor(actor, organizationId, projectId)
+  const scopedActor = await actorForDiscussionOrganization(actor, organizationId)
+  const project = await assertProjectReadableByActor(scopedActor, organizationId, projectId)
   const { page, limit, skip } = parsePagination(query, {
     allowedSortFields: ['createdAt'],
     defaultSortBy: 'createdAt',
@@ -75,15 +97,16 @@ export async function createProjectDiscussionMessage(
   body: string,
   meta: { requestId?: string; ipAddress?: string; userAgent?: string } = {},
 ) {
-  const project = await assertProjectReadableByActor(actor, organizationId, projectId)
-  const membershipId = actor.membership?._id
+  const scopedActor = await actorForDiscussionOrganization(actor, organizationId)
+  const project = await assertProjectReadableByActor(scopedActor, organizationId, projectId)
+  const membershipId = scopedActor.membership?._id
   if (!membershipId) throw new AppError(403, 'Organization membership is required.', 'FORBIDDEN')
 
   const message = await DiscussionMessageModel.create({
     organizationId: project.organizationId,
     projectId: project._id,
     authorMembershipId: toObjectId(membershipId.toString(), 'membershipId'),
-    authorName: actor.fullName,
+    authorName: scopedActor.fullName,
     body: sanitizePlainText(body),
   })
   const payload = {
@@ -91,9 +114,9 @@ export async function createProjectDiscussionMessage(
     projectId: message.projectId.toString(),
     authorMembershipId: message.authorMembershipId.toString(),
     authorName: message.authorName,
-    authorRole: actor.role,
-    authorDesignation: actor.membership?.designation,
-    authorAvatarUrl: actor.user?.avatarUrl,
+    authorRole: scopedActor.role,
+    authorDesignation: scopedActor.membership?.designation,
+    authorAvatarUrl: scopedActor.user?.avatarUrl,
     body: message.body,
     createdAt: message.createdAt,
   }
@@ -104,7 +127,7 @@ export async function createProjectDiscussionMessage(
     organizationId: project.organizationId,
     actorUserId: actor.userId,
     actorEmail: actor.email,
-    actorRole: actor.role,
+    actorRole: scopedActor.role,
     action: 'project.discussion_message_created',
     targetType: 'discussionMessage',
     targetId: message._id.toString(),
@@ -116,7 +139,7 @@ export async function createProjectDiscussionMessage(
     organizationId: project.organizationId,
     actorUserId: actor.userId,
     actorMembershipId: membershipId,
-    actorName: actor.fullName,
+    actorName: scopedActor.fullName,
     action: 'project.discussion_message_created',
     entityType: 'project',
     entityId: project._id.toString(),

@@ -17,7 +17,7 @@ const platformSettingsSchema = new Schema<PlatformSettingsDocument>(
     organizationSignup: {
       type: String,
       enum: ['invite-only', 'open'],
-      default: 'open',
+      default: 'invite-only',
       required: true,
     },
     defaultAccountStatus: {

@@ -94,7 +94,7 @@ export function errorHandler(
   logger.error('Unhandled request error', {
     requestId: request.requestId,
     method: request.method,
-    path: request.originalUrl,
+    path: request.path,
     error,
   })
 
