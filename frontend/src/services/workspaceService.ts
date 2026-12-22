@@ -154,8 +154,19 @@ export type NotificationRecord = {
   title: string
   message: string
   type: string
+  organizationId?: string
+  entityType?: string
+  entityId?: string
   readAt?: string
   createdAt: string
+}
+
+export type NotificationPreferences = {
+  tasks: boolean
+  projects: boolean
+  team: boolean
+  learning: boolean
+  other: boolean
 }
 
 export type TaskMetrics = {
@@ -512,11 +523,20 @@ export const workspaceService = {
     }),
 
   // Notifications
-  notifications: () =>
-    apiRequest<{ items: NotificationRecord[] }>('/notifications?limit=20'),
+  notifications: (unread = false) =>
+    apiRequest<{ items: NotificationRecord[] }>('/notifications?limit=100' + (unread ? '&unread=true' : '')),
+  notificationPreferences: () =>
+    apiRequest<{ preferences: NotificationPreferences }>('/notifications/preferences'),
+  updateNotificationPreferences: (preferences: Partial<NotificationPreferences>) =>
+    apiRequest<{ preferences: NotificationPreferences }>('/notifications/preferences', {
+      method: 'PATCH',
+      body: preferences,
+    }),
   markNotificationRead: (id: string) =>
     apiRequest<{ id: string; readAt: string }>(`/notifications/${encodeURIComponent(id)}/read`, {
       method: 'PATCH',
     }),
+  markAllNotificationsRead: () =>
+    apiRequest<{ updatedCount: number }>('/notifications/read-all', { method: 'PATCH' }),
 }
 

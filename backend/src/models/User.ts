@@ -18,6 +18,13 @@ export interface UserDocument extends Document {
   postalCode?: string
   profileImageKey?: string
   avatarUrl?: string
+  notificationPreferences: {
+    tasks: boolean
+    projects: boolean
+    team: boolean
+    learning: boolean
+    other: boolean
+  }
   accountStatus: AccountStatus
   statusReason?: string
   restrictedAt?: Date
@@ -45,6 +52,13 @@ const userSchema = new Schema<UserDocument>(
     postalCode: { type: String, trim: true, maxlength: 24 },
     profileImageKey: { type: String, trim: true, maxlength: 255, select: false },
     avatarUrl: { type: String, trim: true, maxlength: 150000 },
+    notificationPreferences: {
+      tasks: { type: Boolean, default: true },
+      projects: { type: Boolean, default: true },
+      team: { type: Boolean, default: true },
+      learning: { type: Boolean, default: true },
+      other: { type: Boolean, default: true },
+    },
     accountStatus: {
       type: String,
       enum: ['active', 'restricted', 'blocked', 'suspended', 'deleted'],

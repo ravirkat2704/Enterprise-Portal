@@ -4,6 +4,7 @@ import { logger } from '../config/logger.js'
 import { ActivityEventModel } from '../models/ActivityEvent.js'
 import { AuditLogModel } from '../models/AuditLog.js'
 import { NotificationModel } from '../models/Notification.js'
+import { UserModel } from '../models/User.js'
 
 let ioInstance: SocketIOServer | null = null
 
@@ -136,6 +137,20 @@ export interface NotificationInput {
 
 export async function createNotification(input: NotificationInput): Promise<void> {
   try {
+    const category = input.type.startsWith('task.')
+      ? 'tasks'
+      : input.type.startsWith('project.')
+        ? 'projects'
+        : input.type.startsWith('invitation.') || input.type.startsWith('member.')
+          ? 'team'
+          : input.type.startsWith('course.')
+            ? 'learning'
+            : 'other'
+    const recipient = await UserModel.findById(input.recipientUserId)
+      .select('notificationPreferences')
+      .lean()
+    if (recipient?.notificationPreferences?.[category] === false) return
+
     const created = await NotificationModel.create({
       ...input,
       deliveredAt: new Date(),
