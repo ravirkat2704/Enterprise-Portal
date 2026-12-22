@@ -408,11 +408,6 @@ export default function EmployeeDashboardPage() {
         roleLabel="Employee"
         busy={busy}
         onRefresh={() => void (user?.organizationId ? loadWorkspace(true) : loadCourses(true))}
-        secondaryAction={user?.organizationId ? {
-          label: 'Export my tasks',
-          icon: FileBarChart2,
-          onClick: () => void handleExport('CSV'),
-        } : undefined}
         notice={notice}
         onDismissNotice={() => setNotice('')}
         onSignOut={() => void signOut()}
