@@ -179,6 +179,28 @@ export default function EmployeeDashboardPage() {
   }, [access, loadCourses, loadWorkspace, user?.organizationId, view])
 
   useEffect(() => {
+    const openRelatedItem = (event: Event) => {
+      const item = (event as CustomEvent<{ entityType?: string; entityId?: string }>).detail
+      if (!item?.entityId) return
+      if (item.entityType === 'task') {
+        const task = tasks.find((candidate) => candidate.id === item.entityId)
+        if (task) {
+          setView('My tasks')
+          setSelected(task)
+        }
+      } else if (item.entityType === 'project') {
+        const project = projects.find((candidate) => candidate.id === item.entityId)
+        if (project) {
+          setView('My projects')
+          setDiscussionProject(project)
+        }
+      }
+    }
+    window.addEventListener('workspace:notification-open', openRelatedItem)
+    return () => window.removeEventListener('workspace:notification-open', openRelatedItem)
+  }, [projects, tasks])
+
+  useEffect(() => {
     if (access !== 'allowed' || view !== 'Courses') return
     const syncCourseUpdates = () => {
       if (document.visibilityState === 'visible') void loadCourses(false)

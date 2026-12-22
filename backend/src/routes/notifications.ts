@@ -1,15 +1,54 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { requireAuth } from '../middleware/authenticate.js'
 import { csrfProtection } from '../middleware/csrf.js'
 import { NotificationModel } from '../models/Notification.js'
+import { UserModel } from '../models/User.js'
 import { AppError, asyncHandler } from '../utils/errors.js'
 import { parsePagination } from '../utils/pagination.js'
 import { toObjectId } from '../utils/validation.js'
 
 const router = Router()
 
+const preferenceSchema = z.object({
+  tasks: z.boolean().optional(),
+  projects: z.boolean().optional(),
+  team: z.boolean().optional(),
+  learning: z.boolean().optional(),
+  other: z.boolean().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, 'Select at least one preference.')
+
+const DEFAULT_PREFERENCES = { tasks: true, projects: true, team: true, learning: true, other: true }
+
 router.use(csrfProtection)
 router.use(requireAuth)
+
+router.get('/preferences', asyncHandler(async (request, response) => {
+  const user = await UserModel.findById(request.auth!.userId).select('notificationPreferences').lean()
+  response.json({ preferences: { ...DEFAULT_PREFERENCES, ...user?.notificationPreferences } })
+}))
+
+router.patch('/preferences', asyncHandler(async (request, response) => {
+  const preferences = preferenceSchema.parse(request.body ?? {})
+  const update = Object.fromEntries(
+    Object.entries(preferences).map(([key, value]) => [`notificationPreferences.${key}`, value]),
+  )
+  const user = await UserModel.findByIdAndUpdate(
+    request.auth!.userId,
+    { $set: update },
+    { returnDocument: 'after', runValidators: true },
+  ).select('notificationPreferences').lean()
+  if (!user) throw new AppError(404, 'Account not found.', 'NOT_FOUND')
+  response.json({ preferences: { ...DEFAULT_PREFERENCES, ...user.notificationPreferences } })
+}))
+
+router.patch('/read-all', asyncHandler(async (request, response) => {
+  const result = await NotificationModel.updateMany(
+    { recipientUserId: toObjectId(request.auth!.userId, 'userId'), readAt: { $exists: false } },
+    { $set: { readAt: new Date() } },
+  )
+  response.json({ updatedCount: result.modifiedCount })
+}))
 
 router.get(
   '/',

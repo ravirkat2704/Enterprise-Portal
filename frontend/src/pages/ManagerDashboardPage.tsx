@@ -186,6 +186,25 @@ export default function ManagerDashboardPage() {
   }, [access, loadData])
 
   useEffect(() => {
+    const openRelatedItem = (event: Event) => {
+      const item = (event as CustomEvent<{ entityType?: string; entityId?: string; type?: string }>).detail
+      if (!item?.entityId) return
+      if (item.entityType === 'task') {
+        setView(item.type?.includes('review') ? 'Review queue' : 'Tasks')
+        setSelectedTaskId(item.entityId)
+      } else if (item.entityType === 'project') {
+        const project = projects.find((candidate) => candidate.id === item.entityId)
+        if (project) {
+          setView('Projects')
+          setDiscussionProject(project)
+        }
+      }
+    }
+    window.addEventListener('workspace:notification-open', openRelatedItem)
+    return () => window.removeEventListener('workspace:notification-open', openRelatedItem)
+  }, [projects])
+
+  useEffect(() => {
     if (access !== 'allowed' || view !== 'Course requests') return
     const syncCourseRequests = () => {
       if (document.visibilityState !== 'visible') return
