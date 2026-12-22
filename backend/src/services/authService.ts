@@ -15,6 +15,7 @@ import {
   type PublicAuthUserDto,
 } from '../middleware/authenticate.js'
 import {
+  constantTimeStringEqual,
   generateNumericOtp,
   generateOpaqueToken,
   hashPassword,
@@ -276,7 +277,7 @@ export async function verifyPasswordResetOtp(input: { email: string; code: strin
     .select('+otpHash')
 
   const expectedHash = sha256Hex(`${email}:${input.code}`)
-  if (!otpDoc || otpDoc.otpHash !== expectedHash) {
+  if (!otpDoc || !constantTimeStringEqual(otpDoc.otpHash, expectedHash)) {
     if (otpDoc) {
       await PasswordResetOtpModel.updateOne(
         {

@@ -117,6 +117,7 @@ export function subscribeToProjectRoom(
 ): () => void {
   if (!projectId) return () => {}
   const socket = getSocket()
+  activeConsumers += 1
   const subscribers = projectRooms.get(projectId) ?? new Set<ProjectRoomHandlers>()
   subscribers.add(handlers)
   projectRooms.set(projectId, subscribers)
@@ -125,8 +126,14 @@ export function subscribeToProjectRoom(
   return () => {
     const activeHandlers = projectRooms.get(projectId)
     activeHandlers?.delete(handlers)
-    if (activeHandlers?.size) return
-    projectRooms.delete(projectId)
-    if (socket.connected) socket.emit('unsubscribe:project', projectId)
+    if (!activeHandlers?.size) {
+      projectRooms.delete(projectId)
+      if (sharedSocket?.connected) sharedSocket.emit('unsubscribe:project', projectId)
+    }
+    activeConsumers = Math.max(0, activeConsumers - 1)
+    if (activeConsumers === 0 && sharedSocket) {
+      sharedSocket.disconnect()
+      sharedSocket = null
+    }
   }
 }

@@ -20,7 +20,7 @@ import {
   recordAuditLog,
 } from './auditService.js'
 import { assertProjectReadableByActor } from './projectService.js'
-import { readPrivateUpload, savePrivateUpload } from './uploadService.js'
+import { deletePrivateUpload, readPrivateUpload, savePrivateUpload } from './uploadService.js'
 
 interface RequestMeta {
   requestId?: string
@@ -358,6 +358,18 @@ export async function updateTaskFields(
       })
       if (!member) {
         throw new AppError(400, 'Task assignee must belong to this organization.', 'INVALID_ASSIGNEE')
+      }
+      if (
+        actor.membership?.role === 'manager' &&
+        member.role === 'employee' &&
+        member.managerMembershipId &&
+        member.managerMembershipId.toString() !== actor.membership._id.toString()
+      ) {
+        throw new AppError(
+          403,
+          'Managers can only assign tasks to their own direct reports or unassigned employees.',
+          'FORBIDDEN',
+        )
       }
       task.assigneeMembershipId = member._id
     }
@@ -808,17 +820,23 @@ export async function uploadTaskAttachment(
   }
 
   const stored = await savePrivateUpload(file)
-  const attachment = await AttachmentModel.create({
-    organizationId: task.organizationId,
-    projectId: task.projectId,
-    taskId: task._id,
-    uploaderMembershipId: actor.membership._id,
-    storageKey: stored.storageKey,
-    originalName: stored.originalName,
-    mimeType: stored.mimeType,
-    sizeBytes: stored.sizeBytes,
-    scanStatus: 'clean',
-  })
+  let attachment
+  try {
+    attachment = await AttachmentModel.create({
+      organizationId: task.organizationId,
+      projectId: task.projectId,
+      taskId: task._id,
+      uploaderMembershipId: actor.membership._id,
+      storageKey: stored.storageKey,
+      originalName: stored.originalName,
+      mimeType: stored.mimeType,
+      sizeBytes: stored.sizeBytes,
+      scanStatus: 'clean',
+    })
+  } catch (error) {
+    await deletePrivateUpload(stored.storageKey).catch(() => undefined)
+    throw error
+  }
 
   await recordAuditLog({
     scope: 'organization',

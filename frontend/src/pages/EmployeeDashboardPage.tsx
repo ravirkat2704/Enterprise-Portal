@@ -31,6 +31,7 @@ import {
 } from '../components/dashboard/CommandPrimitives'
 import { GlassBarChart, GlassDonutChart } from '../components/dashboard/DashboardCharts'
 import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
+import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel'
 import { KanbanBoard } from '../components/dashboard/KanbanBoard'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -55,14 +56,14 @@ import './SuperadminRevamp.css'
 
 type View = 'Courses' | 'Overview' | 'My tasks' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
 
-const menu: { name: View; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Courses', label: 'Course Catalog', shortLabel: 'Courses', icon: GraduationCap },
-  { name: 'Overview', label: 'Workspace Overview', shortLabel: 'Overview', icon: LayoutDashboard },
-  { name: 'My tasks', label: 'Assigned Tasks', shortLabel: 'Tasks', icon: ClipboardList },
-  { name: 'My projects', label: 'Active Projects', shortLabel: 'Projects', icon: BriefcaseBusiness },
-  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', icon: Activity },
-  { name: 'Reports', label: 'Work Reports', shortLabel: 'Reports', icon: FileBarChart2 },
-  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', icon: UserRound },
+const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
+  { name: 'Courses', label: 'Course Catalog', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
+  { name: 'Overview', label: 'Workspace Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { name: 'My tasks', label: 'Assigned Tasks', shortLabel: 'Tasks', group: 'Workspace', icon: ClipboardList },
+  { name: 'My projects', label: 'Active Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
+  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
+  { name: 'Reports', label: 'Work Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
+  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
 const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My tasks', 'My projects']
@@ -77,6 +78,7 @@ export default function EmployeeDashboardPage() {
   const [metrics, setMetrics] = useState<TaskMetrics | null>(null)
   const [profile, setProfile] = useState<EmployeeProfile | null>(null)
   const [query, setQuery] = useState('')
+  const [taskFocus, setTaskFocus] = useState<'all' | 'open' | 'priority' | 'review' | 'completed'>('all')
   const [selected, setSelected] = useState<TaskRecord | null>(null)
   const [discussionProject, setDiscussionProject] = useState<ProjectRecord | null>(null)
   const [comment, setComment] = useState('')
@@ -143,7 +145,6 @@ export default function EmployeeDashboardPage() {
         setAccess('allowed')
         setView(account.organizationId ? 'Overview' : 'Courses')
         if (account.organizationId) void loadWorkspace(false)
-        else void loadCourses(false)
       })
       .catch(() => window.location.replace('/login'))
     return () => {
@@ -159,12 +160,21 @@ export default function EmployeeDashboardPage() {
 
   useEffect(() => {
     if (access !== 'allowed') return
-    return subscribeToRealtime({
-      onWorkspaceEvent: () => {
-        if (view === 'Courses') void loadCourses(false)
-        if (user?.organizationId) void loadWorkspace(false)
+    let timer: number | undefined
+    const unsubscribe = subscribeToRealtime({
+      onWorkspaceEvent: (event) => {
+        if (event === 'discussion:message') return
+        if (timer) window.clearTimeout(timer)
+        timer = window.setTimeout(() => {
+          if (view === 'Courses') void loadCourses(false)
+          if (user?.organizationId) void loadWorkspace(false)
+        }, 400)
       },
     })
+    return () => {
+      if (timer) window.clearTimeout(timer)
+      unsubscribe()
+    }
   }, [access, loadCourses, loadWorkspace, user?.organizationId, view])
 
   useEffect(() => {
@@ -247,6 +257,17 @@ export default function EmployeeDashboardPage() {
     if (!selected) return
     const text = comment.trim()
     if (!text && !stagedFile) return
+    if (stagedFile) {
+      const allowedExt = /\.(pdf|png|jpe?g|webp|txt|csv|docx?|xlsx?)$/i
+      if (!allowedExt.test(stagedFile.name)) {
+        showNotice('Unsupported file type. Allowed: PDF, PNG, JPEG, WEBP, TXT, CSV, DOCX, XLSX.')
+        return
+      }
+      if (stagedFile.size > 10 * 1024 * 1024) {
+        showNotice('Attachment must be 10 MB or smaller.')
+        return
+      }
+    }
     setBusy(true)
     try {
       if (stagedFile) {
@@ -408,13 +429,18 @@ export default function EmployeeDashboardPage() {
             user={user}
             tasks={tasks}
             projectName={projectName}
-            go={setView}
+            go={(next, focus = 'all') => {
+              setTaskFocus(focus)
+              setView(next)
+            }}
             openTask={setSelected}
           />
         )}
         {view === 'My tasks' && (
           <MyTasks
             tasks={filteredTasks}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
             projectName={projectName}
             search={query}
             setSearch={setQuery}
@@ -450,6 +476,7 @@ export default function EmployeeDashboardPage() {
           close={() => {
             setSelected(null)
             setComments([])
+            setComment('')
           }}
           busy={busy}
           comment={comment}
@@ -677,7 +704,7 @@ function Overview({
   user: AuthUser | null
   tasks: TaskRecord[]
   projectName: (id: string) => string
-  go: (view: View) => void
+  go: (view: View, focus?: 'all' | 'open' | 'priority' | 'review' | 'completed') => void
   openTask: (task: TaskRecord) => void
 }) {
   const active = tasks.filter((task) => task.status !== 'completed' && task.status !== 'cancelled')
@@ -725,6 +752,8 @@ function Overview({
           icon={ClipboardList}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
+          onClick={() => go('My tasks', 'open')}
+          actionLabel="View open"
         />
         <CommandMetricCard
           label="Priority work"
@@ -733,6 +762,8 @@ function Overview({
           icon={CalendarDays}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
+          onClick={() => go('My tasks', 'priority')}
+          actionLabel="View priority"
         />
         <CommandMetricCard
           label="In review"
@@ -741,6 +772,8 @@ function Overview({
           icon={Check}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
+          onClick={() => go('My tasks', 'review')}
+          actionLabel="View review"
         />
         <CommandMetricCard
           label="Completed"
@@ -749,6 +782,8 @@ function Overview({
           icon={Activity}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
+          onClick={() => go('My tasks', 'completed')}
+          actionLabel="View history"
         />
       </div>
 
@@ -850,6 +885,8 @@ function Overview({
 
 function MyTasks({
   tasks,
+  taskFocus,
+  setTaskFocus,
   projectName,
   search,
   setSearch,
@@ -858,6 +895,8 @@ function MyTasks({
   update,
 }: {
   tasks: TaskRecord[]
+  taskFocus: 'all' | 'open' | 'priority' | 'review' | 'completed'
+  setTaskFocus: (value: 'all' | 'open' | 'priority' | 'review' | 'completed') => void
   projectName: (id: string) => string
   search: string
   setSearch: (value: string) => void
@@ -865,25 +904,67 @@ function MyTasks({
   nextAction: (task: TaskRecord) => TaskStatus | null
   update: (task: TaskRecord, status: TaskStatus) => void
 }) {
+  const focusedTasks = useMemo(() => {
+    if (taskFocus === 'open') return tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled')
+    if (taskFocus === 'priority') {
+      return tasks.filter(
+        (t) =>
+          (t.priority === 'high' || t.priority === 'critical') &&
+          t.status !== 'completed' &&
+          t.status !== 'cancelled',
+      )
+    }
+    if (taskFocus === 'review') return tasks.filter((t) => t.status === 'review')
+    if (taskFocus === 'completed') return tasks.filter((t) => t.status === 'completed')
+    return tasks
+  }, [tasks, taskFocus])
+
   return (
-    <>
-      <label className="relative mb-4 block max-w-xl">
-        <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search your tasks or projects…"
-          className="sr-input h-10 w-full rounded-xl border border-border pl-10 pr-3 text-xs shadow-xs"
-        />
-      </label>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="relative w-full min-w-0 flex-1 sm:max-w-md">
+          <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search your tasks or projects…"
+            className="sr-input h-10 w-full rounded-xl border border-border pl-10 pr-3 text-xs shadow-xs"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', 'All'],
+              ['open', 'Open'],
+              ['priority', 'High priority'],
+              ['review', 'In review'],
+              ['completed', 'Completed'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTaskFocus(key)}
+              className={
+                'rounded-full px-3 py-1.5 text-xs font-semibold transition ' +
+                (taskFocus === key
+                  ? 'bg-[#09152b] text-sky-200 shadow-xs'
+                  : 'border border-border bg-white text-muted hover:text-text')
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       <KanbanBoard
-        tasks={tasks}
+        tasks={focusedTasks}
         projectName={projectName}
         canMoveTo={(task, target) => nextAction(task) === target}
         onMoveTask={(task, target) => update(task, target)}
         onOpenTask={openTask}
       />
-    </>
+    </div>
   )
 }
 
@@ -921,27 +1002,12 @@ function MyProjects({ projects, tasks, onDiscuss }: { projects: ProjectRecord[];
 
 function ActivityFeed({ activity }: { activity: ActivityItem[] }) {
   return (
-    <CommandCard title="My Recent Work" subtitle="Your recorded task activity" padded>
-      <div className="space-y-3">
-        {activity.map((ev) => (
-          <div
-            key={ev.id}
-            className="flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-surface"
-          >
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-              <Activity className="size-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <b className="block truncate text-xs text-text">{ev.summary}</b>
-              <small className="text-[10px] text-muted">
-                {new Date(ev.createdAt).toLocaleString()}
-              </small>
-            </span>
-          </div>
-        ))}
-        {activity.length === 0 && <CommandEmptyBlock text="No activity yet." />}
-      </div>
-    </CommandCard>
+    <ActivityLedgerPanel
+      activity={activity}
+      title="My Recent Work"
+      subtitle="Your recorded task activity"
+      emptyText="No activity yet."
+    />
   )
 }
 
@@ -1171,6 +1237,7 @@ function TaskDialog({
               {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
               <input
                 type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx"
                 className="sr-only"
                 onChange={(event) => {
                   const file = event.target.files?.[0]

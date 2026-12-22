@@ -78,6 +78,7 @@ const taskSchema = new Schema<TaskDocument>(
 )
 
 taskSchema.index({ organizationId: 1, projectId: 1, status: 1, deletedAt: 1 })
+taskSchema.index({ organizationId: 1, projectId: 1, deletedAt: 1, createdAt: -1 })
 taskSchema.index({ organizationId: 1, assigneeMembershipId: 1, status: 1, deletedAt: 1 })
 taskSchema.index({ organizationId: 1, deadline: 1, status: 1 })
 taskSchema.index({ organizationId: 1, parentTaskId: 1 })

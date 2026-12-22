@@ -1,6 +1,8 @@
 import { startTransition, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { motion } from 'motion/react'
+import { isSafeAvatarUrl } from '../../lib/utils'
 import {
+  ArrowRight,
   Bell,
   Check,
   Clock,
@@ -27,6 +29,7 @@ export type CommandNavItem<T extends string> = {
   name: T
   label?: string
   shortLabel?: string
+  group?: string
   icon: LucideIcon
   badge?: number
 }
@@ -42,7 +45,7 @@ export function MeridianMark({ className = 'size-4' }: { className?: string }) {
 }
 
 function AvatarBadge({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
-  if (avatarUrl) {
+  if (isSafeAvatarUrl(avatarUrl)) {
     return (
       <img
         src={avatarUrl}
@@ -304,6 +307,7 @@ export function CommandShell<T extends string>({
 
   function selectTab(next: T) {
     setDrawerOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
     startTransition(() => {
       onSelectSection(next)
     })
@@ -353,41 +357,49 @@ export function CommandShell<T extends string>({
         </div>
       )}
 
-      <nav aria-label={navLabel} className="sr-scroll mt-4 flex-1 space-y-1 overflow-y-auto px-0.5">
-        {navItems.map(({ name, label, icon: Icon, badge }) => {
+      <nav aria-label={navLabel} className="sr-scroll mt-4 min-h-0 flex-1 space-y-1 overflow-y-auto px-0.5">
+        {navItems.map(({ name, label, group, icon: Icon, badge }, index) => {
+          const prevGroup = index > 0 ? navItems[index - 1]?.group : undefined
+          const showGroupHeader = !isCollapsed && Boolean(group) && group !== prevGroup
           const active = activeSection === name
           const displayLabel = label ?? name
           return (
-            <button
-              key={name}
-              title={isCollapsed ? displayLabel : undefined}
-              onClick={() => selectTab(name)}
-              className={
-                'group flex min-h-[40px] w-full items-center rounded-xl text-left text-[13px] transition-all ' +
-                (isCollapsed ? 'justify-center px-0 py-2 ' : 'gap-2.5 px-3 py-2 ') +
-                (active
-                  ? 'bg-gradient-to-r from-[#2563eb] to-[#3b82f6] font-bold text-white shadow-[0_6px_20px_-4px_rgba(37,99,235,0.48)]'
-                  : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white')
-              }
-            >
-              <Icon className={'size-4 shrink-0 ' + (active ? 'text-white' : 'text-[#93c5fd] group-hover:text-white')} />
-              {!isCollapsed && <span className="truncate">{displayLabel}</span>}
-              {!isCollapsed && typeof badge === 'number' && badge > 0 && (
-                <span
-                  className={
-                    'ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ' +
-                    (active ? 'bg-[#09152b] text-sky-200' : 'bg-[#60a5fa]/25 text-sky-100')
-                  }
-                >
-                  {badge}
-                </span>
+            <div key={name}>
+              {showGroupHeader && (
+                <p className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-sky-300/65">
+                  {group}
+                </p>
               )}
-            </button>
+              <button
+                title={isCollapsed ? displayLabel : undefined}
+                onClick={() => selectTab(name)}
+                className={
+                  'group flex min-h-[40px] w-full items-center rounded-xl text-left text-[13px] transition-all ' +
+                  (isCollapsed ? 'justify-center px-0 py-2 ' : 'gap-2.5 px-3 py-2 ') +
+                  (active
+                    ? 'bg-gradient-to-r from-[#2563eb] to-[#3b82f6] font-bold text-white shadow-[0_6px_20px_-4px_rgba(37,99,235,0.48)]'
+                    : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white')
+                }
+              >
+                <Icon className={'size-4 shrink-0 ' + (active ? 'text-white' : 'text-[#93c5fd] group-hover:text-white')} />
+                {!isCollapsed && <span className="truncate">{displayLabel}</span>}
+                {!isCollapsed && typeof badge === 'number' && badge > 0 && (
+                  <span
+                    className={
+                      'ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ' +
+                      (active ? 'bg-[#09152b] text-sky-200' : 'bg-[#60a5fa]/25 text-sky-100')
+                    }
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            </div>
           )
         })}
       </nav>
 
-      <div className="border-t border-[#60a5fa]/20 pt-3">
+      <div className="shrink-0 border-t border-[#60a5fa]/20 pt-3">
         <div
           className={
             'flex items-center rounded-xl border border-[#60a5fa]/25 bg-white/[0.06] p-2 ' +
@@ -424,7 +436,7 @@ export function CommandShell<T extends string>({
           ? ({ '--rail-w': `${effectiveRailWidth}px` } as CSSProperties)
           : undefined
       }
-      className="sr-shell min-h-svh text-[#0f172a]"
+      className="sr-shell min-h-svh overflow-x-clip text-[#0f172a]"
     >
       <DecorativeRibbons variant="dashboard" />
 
@@ -454,12 +466,13 @@ export function CommandShell<T extends string>({
       {drawerOpen && (
         <div
           className="fixed inset-0 z-50 flex bg-slate-950/55 lg:hidden"
-          onMouseDown={(e) => {
+          onClick={(e) => {
             if (e.target === e.currentTarget) setDrawerOpen(false)
           }}
         >
-          <aside className="sr-rail flex h-full w-[268px] flex-col px-3 py-4">
-            <div className="mb-2 flex justify-end">
+          <aside className="sr-rail flex h-full w-[268px] max-w-[85vw] flex-col overflow-hidden px-3 py-4">
+            <div className="mb-2 flex shrink-0 items-center justify-between px-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300/80">Menu</span>
               <button
                 type="button"
                 aria-label="Close navigation drawer"
@@ -476,13 +489,13 @@ export function CommandShell<T extends string>({
 
       {/* Main Content */}
       <div className={'relative z-10 min-h-svh ' + (adjustableSidebar ? 'sr-main-adjustable' : 'lg:pl-[256px]')}>
-        <header className="sr-topbar sticky top-0 z-20 flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sr-topbar sticky top-0 z-20 flex h-16 items-center justify-between gap-1.5 px-3 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#dfe4f5] bg-white text-[#0f172a] lg:hidden"
+              className="grid size-9 shrink-0 place-items-center rounded-xl border border-[#dfe4f5] bg-white text-[#0f172a] sm:size-10 lg:hidden"
             >
               <Menu className="size-4" />
             </button>
@@ -491,13 +504,13 @@ export function CommandShell<T extends string>({
                 {breadcrumbRoot} <span className="mx-1 text-[#cbd5e1]">/</span>{' '}
                 <span className="text-[#60a5fa]">{activeLabel}</span>
               </p>
-              <h1 className="truncate text-base font-extrabold tracking-tight text-[#0f172a] sm:text-lg">
+              <h1 className="truncate text-[15px] font-extrabold leading-tight tracking-tight text-[#0f172a] sm:text-lg">
                 {activeLabel}
               </h1>
             </div>
           </div>
 
-          <div className="relative flex items-center gap-2">
+          <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LiveClock />
             <button
               type="button"
@@ -522,7 +535,7 @@ export function CommandShell<T extends string>({
               }}
               disabled={busy}
               aria-label="Sync workspace data"
-              className="sr-btn-glass inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold disabled:opacity-60"
+              className="sr-btn-glass inline-flex size-9 items-center justify-center gap-1.5 rounded-xl p-0 text-xs font-semibold sm:w-auto sm:px-2.5 disabled:opacity-60"
             >
               <RefreshCw className={'size-3.5 text-[#3b82f6] ' + (busy ? 'animate-spin' : '')} />
               <span className="hidden sm:inline">{busy ? 'Syncing…' : 'Sync'}</span>
@@ -542,7 +555,7 @@ export function CommandShell<T extends string>({
             {primaryAction && (
               <button
                 onClick={primaryAction.onClick}
-                className="sr-btn-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs"
+                className="sr-btn-primary inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs sm:gap-1.5 sm:px-3.5"
               >
                 <PrimaryIcon className="size-3.5" />
                 <span className="hidden sm:inline">{primaryAction.label}</span>
@@ -581,7 +594,7 @@ export function CommandShell<T extends string>({
                     onClick={() => setNotifOpen(false)}
                     className="fixed inset-0 z-20 cursor-default"
                   />
-                  <div className="sr-popover absolute right-0 top-11 z-30 w-80 rounded-2xl p-3.5">
+                  <div className="sr-popover fixed inset-x-3 top-[68px] z-30 w-auto rounded-2xl p-3.5 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-80">
                     <div className="flex items-center justify-between border-b border-[#dfe4f5] pb-2.5">
                       <span className="text-xs font-bold text-[#0f172a]">Notifications</span>
                       <span className="rounded-full bg-[#eef2ff] px-2 py-0.5 text-[11px] font-bold text-[#4f46e5] tabular-nums">
@@ -648,7 +661,7 @@ export function CommandShell<T extends string>({
                   onClick={() => setAccountMenuOpen(false)}
                   className="fixed inset-0 z-20 cursor-default"
                 />
-                <div className="sr-popover absolute right-0 top-11 z-30 w-64 rounded-2xl p-3.5">
+                <div className="sr-popover fixed right-3 top-[68px] z-30 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl p-3.5 sm:absolute sm:right-0 sm:top-11">
                   <div className="border-b border-[#dfe4f5] pb-3">
                     <p className="truncate text-xs font-bold text-[#0f172a]">
                       {user?.fullName || fallbackUserLabel}
@@ -751,7 +764,7 @@ export function CommandShell<T extends string>({
       {notice && (
         <div
           role="status"
-          className="sr-popover fixed bottom-5 right-5 z-[70] flex max-w-sm items-start gap-3 rounded-2xl px-4 py-3 text-xs leading-5 text-[#0f172a]"
+          className="sr-popover fixed inset-x-3 bottom-3 z-[70] flex items-start gap-3 rounded-2xl px-4 py-3 text-xs leading-5 text-[#0f172a] sm:inset-x-auto sm:bottom-5 sm:right-5 sm:max-w-sm"
         >
           <span className="mt-1.5 size-2 shrink-0 rounded-full bg-[#2563eb] shadow-[0_0_8px_#3b82f6]" />
           <span className="flex-1 font-semibold">{notice}</span>
@@ -807,6 +820,8 @@ export function CommandMetricCard({
   progressPercent,
   changeLabel,
   sparkline,
+  onClick,
+  actionLabel = 'Open',
 }: {
   label: string
   value: string | number
@@ -817,6 +832,8 @@ export function CommandMetricCard({
   progressPercent?: number
   changeLabel?: string
   sparkline?: number[]
+  onClick?: () => void
+  actionLabel?: string
 }) {
   const hasRealProgress = typeof progressPercent === 'number' && Number.isFinite(progressPercent)
   const clamped = hasRealProgress ? Math.max(0, Math.min(100, progressPercent)) : 0
@@ -836,7 +853,23 @@ export function CommandMetricCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: 'easeOut' }}
       whileHover={{ y: -3 }}
-      className="sr-card group flex flex-col justify-between overflow-hidden rounded-2xl transition hover:border-[#93c5fd] hover:shadow-[0_14px_32px_-8px_rgba(37,99,235,0.16)]"
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onClick()
+              }
+            }
+          : undefined
+      }
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      className={
+        'sr-card group flex flex-col justify-between overflow-hidden rounded-2xl transition hover:border-[#93c5fd] hover:shadow-[0_14px_32px_-8px_rgba(37,99,235,0.16)] ' +
+        (onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]' : '')
+      }
     >
       <div className="h-1 w-full bg-gradient-to-r from-[#09152b] via-[#1d4ed8] to-[#38bdf8] opacity-85 transition-opacity group-hover:opacity-100" />
       <div className="flex flex-1 flex-col justify-between p-5">
@@ -884,10 +917,17 @@ export function CommandMetricCard({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[10px] font-semibold text-[#1d4ed8]">
-                <span className="size-1.5 rounded-full bg-[#2563eb]" />
-                Live
-              </span>
+              {onClick ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2.5 py-0.5 text-[10px] font-bold text-[#1d4ed8] transition group-hover:bg-[#dbeafe]">
+                  {actionLabel}
+                  <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[10px] font-semibold text-[#1d4ed8]">
+                  <span className="size-1.5 rounded-full bg-[#2563eb]" />
+                  Live
+                </span>
+              )}
               <KpiSparkline color="#2563eb" values={sparkline ?? defaultSpark} />
             </div>
           )}
@@ -981,11 +1021,11 @@ export function CommandModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`sr-modal w-full ${maxWidthClass} rounded-t-2xl p-5 sm:my-auto sm:rounded-2xl sm:p-6`}
+        className={`sr-modal flex max-h-[92svh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-t-2xl p-4 sm:my-auto sm:rounded-2xl sm:p-6`}
       >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#dfe4f5] sm:hidden" />
-        <header className="flex items-start justify-between gap-3 border-b border-[#dfe4f5] pb-4">
-          <div>
+        <div className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-[#dfe4f5] sm:hidden" />
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[#dfe4f5] pb-4">
+          <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#60a5fa]">{eyebrow}</p>
             <h2 id={titleId} className="mt-1 text-lg font-bold tracking-tight text-[#0f172a]">
               {title}
@@ -996,12 +1036,14 @@ export function CommandModal({
             type="button"
             aria-label={closeLabel}
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#64748b] transition hover:bg-[#eef2ff] hover:text-[#0f172a]"
+            className="shrink-0 rounded-lg p-1.5 text-[#64748b] transition hover:bg-[#eef2ff] hover:text-[#0f172a]"
           >
             <X className="size-4" />
           </button>
         </header>
-        {children}
+        <div className="sr-scroll min-h-0 flex-1 overflow-y-auto pt-1 pb-[env(safe-area-inset-bottom)]">
+          {children}
+        </div>
       </section>
     </div>
   )
@@ -1019,7 +1061,7 @@ function LiveClock() {
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000)
+    const timer = window.setInterval(() => setNow(new Date()), 15_000)
     return () => window.clearInterval(timer)
   }, [])
 

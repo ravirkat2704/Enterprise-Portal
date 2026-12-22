@@ -37,9 +37,11 @@ export function emitWorkspaceEvent(
   payload: unknown,
 ): void {
   if (!ioInstance) return
-  const target = ioInstance.to(`org:${organizationId}`)
-  if (projectId) target.to(`project:${projectId}`).emit(event, payload)
-  else target.emit(event, payload)
+  if (projectId) {
+    ioInstance.to(`project:${projectId}`).emit(event, payload)
+    return
+  }
+  ioInstance.to(`org:${organizationId}`).emit(event, payload)
 }
 
 export function emitUserNotification(userId: string, payload: unknown): void {

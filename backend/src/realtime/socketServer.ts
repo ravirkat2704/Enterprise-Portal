@@ -1,4 +1,5 @@
 import type { Server as HttpServer } from 'node:http'
+import mongoose from 'mongoose'
 import { Server as SocketIOServer } from 'socket.io'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { createClient, type RedisClientType } from 'redis'
@@ -20,7 +21,13 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
     const idx = part.indexOf('=')
     if (idx === -1) continue
     const key = part.slice(0, idx).trim()
-    const val = decodeURIComponent(part.slice(idx + 1).trim())
+    const rawVal = part.slice(idx + 1).trim()
+    let val: string
+    try {
+      val = decodeURIComponent(rawVal)
+    } catch {
+      val = rawVal
+    }
     if (key) out[key] = val
   }
   return out
@@ -45,8 +52,10 @@ export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
   if (redisUrl) {
     redisPublisher = createClient({ url: redisUrl })
     redisSubscriber = redisPublisher.duplicate()
+    let adapterAttached = false
     const attachAdapterWhenReady = () => {
-      if (redisPublisher?.isReady && redisSubscriber?.isReady) {
+      if (!adapterAttached && redisPublisher?.isReady && redisSubscriber?.isReady) {
+        adapterAttached = true
         io.adapter(createAdapter(redisPublisher, redisSubscriber))
         logger.info('Socket.IO is using the Redis adapter for cross-instance events')
       }
@@ -93,7 +102,7 @@ export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
 
     socket.on('subscribe:project', async (projectId: unknown, ack?: (res: { ok: boolean; error?: string }) => void) => {
       try {
-        if (typeof projectId !== 'string' || !auth.organizationId) {
+        if (typeof projectId !== 'string' || !mongoose.Types.ObjectId.isValid(projectId) || !auth.organizationId) {
           ack?.({ ok: false, error: 'Project subscription denied.' })
           return
         }

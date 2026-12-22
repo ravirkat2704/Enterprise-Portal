@@ -1,5 +1,5 @@
 import type { AuthResult, AuthUser, RegisterInput } from '../types/auth'
-import { apiRequest } from './apiClient'
+import { ApiError, apiRequest } from './apiClient'
 
 function isAuthUser(value: unknown): value is AuthUser {
   if (typeof value !== 'object' || value === null) return false
@@ -39,47 +39,59 @@ export interface InvitationDetails {
   expiresAt: string
 }
 
+let cachedUser: { user: AuthUser; expiresAt: number } | null = null
+
+function setCachedUser(user: AuthUser | null) {
+  cachedUser = user ? { user, expiresAt: Date.now() + 10_000 } : null
+}
+
 export const authService = {
   async currentUser(): Promise<AuthUser> {
+    if (cachedUser && cachedUser.expiresAt > Date.now()) {
+      return cachedUser.user
+    }
     let data: { user?: unknown }
     try {
       data = await apiRequest<{ user?: unknown }>('/auth/me')
-    } catch {
-      const refreshed = await apiRequest<{ user?: unknown }>('/auth/refresh', {
-        method: 'POST',
-        body: {},
-        skipAuthRefresh: true,
-      }).catch(() => null)
-      if (!refreshed || !isAuthUser(refreshed.user)) {
-        throw new Error('You are not signed in.')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setCachedUser(null)
+        throw new Error('You are not signed in.', { cause: error })
       }
-      return refreshed.user
+      throw error
     }
     if (!isAuthUser(data.user)) {
+      setCachedUser(null)
       throw new Error('You are not signed in.')
     }
+    setCachedUser(data.user)
     return data.user
   },
-  login(email: string, password: string) {
-    return apiRequest<AuthResult>('/auth/login', {
+  async login(email: string, password: string) {
+    const result = await apiRequest<AuthResult>('/auth/login', {
       method: 'POST',
       body: { email, password },
       skipAuthRefresh: true,
     })
+    if (isAuthUser(result.user)) setCachedUser(result.user)
+    return result
   },
   logout() {
+    setCachedUser(null)
     return apiRequest<{ message?: string }>('/auth/logout', {
       method: 'POST',
       body: {},
       skipAuthRefresh: true,
     })
   },
-  register(input: RegisterInput & { invitationToken?: string }) {
-    return apiRequest<AuthResult>('/auth/register', {
+  async register(input: RegisterInput & { invitationToken?: string }) {
+    const result = await apiRequest<AuthResult>('/auth/register', {
       method: 'POST',
       body: input,
       skipAuthRefresh: true,
     })
+    if (isAuthUser(result.user)) setCachedUser(result.user)
+    return result
   },
   forgotPassword(email: string, website = '') {
     return apiRequest<{ message?: string }>('/auth/forgot-password', {
@@ -119,16 +131,18 @@ export const authService = {
       skipAuthRefresh: true,
     })
   },
-  updateProfile(input: {
+  async updateProfile(input: {
     firstName?: string
     lastName?: string
     phone?: string
     designation?: string
     avatarUrl?: string
   }) {
-    return apiRequest<{ user: AuthUser }>('/auth/profile', {
+    const result = await apiRequest<{ user: AuthUser }>('/auth/profile', {
       method: 'PATCH',
       body: input,
     })
+    if (isAuthUser(result.user)) setCachedUser(result.user)
+    return result
   },
 }

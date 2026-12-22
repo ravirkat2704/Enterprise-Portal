@@ -62,6 +62,7 @@ const userSchema = new Schema<UserDocument>(
 )
 
 userSchema.index({ accountStatus: 1, createdAt: -1 })
+userSchema.index({ isSuperadmin: 1, deletedAt: 1, createdAt: -1 })
 
 export const UserModel: Model<UserDocument> =
   mongoose.models.User || mongoose.model<UserDocument>('User', userSchema)

@@ -6,6 +6,7 @@ import { InvitationModel } from '../models/Invitation.js'
 import { MembershipModel, type OrgRole } from '../models/Membership.js'
 import { OrganizationModel, type OrganizationSettings } from '../models/Organization.js'
 import { TeamModel } from '../models/Team.js'
+import { UserModel } from '../models/User.js'
 import type { AuthContext } from '../types/express.js'
 import { AppError } from '../utils/errors.js'
 import { parsePagination } from '../utils/pagination.js'
@@ -25,7 +26,7 @@ export async function listOrganizationMembers(
   query: Record<string, unknown>,
 ) {
   const orgObjectId = toObjectId(organizationId, 'organizationId')
-  const { page, limit, skip } = parsePagination(query, {
+  const { page, limit, skip, sortBy, sortOrder } = parsePagination(query, {
     allowedSortFields: ['createdAt', 'role', 'status'],
     defaultSortBy: 'createdAt',
   })
@@ -55,9 +56,32 @@ export async function listOrganizationMembers(
     filter.departmentId = new mongoose.Types.ObjectId(query.departmentId)
   }
 
+  const search = typeof query.q === 'string' ? query.q.trim() : ''
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const regex = new RegExp(escaped, 'i')
+    const [matchingUsers, matchingDepts] = await Promise.all([
+      UserModel.find({ $or: [{ fullName: regex }, { email: regex }] }).distinct('_id'),
+      DepartmentModel.find({ organizationId: orgObjectId, name: regex }).distinct('_id'),
+    ])
+    const searchClause = {
+      $or: [
+        { designation: regex },
+        { userId: { $in: matchingUsers } },
+        { departmentId: { $in: matchingDepts } },
+      ],
+    }
+    if (filter.$or) {
+      filter.$and = [{ $or: filter.$or }, searchClause]
+      delete filter.$or
+    } else {
+      Object.assign(filter, searchClause)
+    }
+  }
+
   const [memberships, total] = await Promise.all([
     MembershipModel.find(filter)
-      .sort({ createdAt: -1 })
+      .sort({ [sortBy]: sortOrder })
       .skip(skip)
       .limit(limit)
       .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string; phone?: string } }>(
@@ -70,34 +94,24 @@ export async function listOrganizationMembers(
     MembershipModel.countDocuments(filter),
   ])
 
-  const search = typeof query.q === 'string' ? query.q.trim().toLowerCase() : ''
-  const items = memberships
-    .map((m) => ({
-      membershipId: m._id.toString(),
-      userId: m.userId?._id?.toString(),
-      fullName: m.userId?.fullName ?? '',
-      email: m.userId?.email ?? '',
-      phone: m.userId?.phone,
-      role: m.role,
-      designation: m.designation,
-      courseDomains: m.courseDomains ?? [],
-      departmentId: m.departmentId?._id?.toString(),
-      departmentName: m.departmentId?.name,
-      teamId: m.teamId?._id?.toString(),
-      teamName: m.teamId?.name,
-      managerMembershipId: m.managerMembershipId?.toString(),
-      status: m.status,
-      restrictionReason: m.restrictionReason,
-      joinedAt: m.joinedAt,
-    }))
-    .filter((item) =>
-      search
-        ? [item.fullName, item.email, item.designation ?? '', item.departmentName ?? '']
-            .join(' ')
-            .toLowerCase()
-            .includes(search)
-        : true,
-    )
+  const items = memberships.map((m) => ({
+    membershipId: m._id.toString(),
+    userId: m.userId?._id?.toString(),
+    fullName: m.userId?.fullName ?? '',
+    email: m.userId?.email ?? '',
+    phone: m.userId?.phone,
+    role: m.role,
+    designation: m.designation,
+    courseDomains: m.courseDomains ?? [],
+    departmentId: m.departmentId?._id?.toString(),
+    departmentName: m.departmentId?.name,
+    teamId: m.teamId?._id?.toString(),
+    teamName: m.teamId?.name,
+    managerMembershipId: m.managerMembershipId?.toString(),
+    status: m.status,
+    restrictionReason: m.restrictionReason,
+    joinedAt: m.joinedAt,
+  }))
 
   return {
     items,

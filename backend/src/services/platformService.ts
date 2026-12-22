@@ -319,7 +319,12 @@ export async function listPlatformUsers(query: Record<string, unknown>) {
   }
 
   const [users, total] = await Promise.all([
-    UserModel.find(filter).sort({ [sortBy]: sortOrder }).skip(skip).limit(limit).lean(),
+    UserModel.find(filter)
+      .select('-avatarUrl')
+      .sort({ [sortBy]: sortOrder })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
     UserModel.countDocuments(filter),
   ])
 
@@ -420,16 +425,26 @@ export async function changePlatformUserAccess(
 }
 
 export async function getPlatformHierarchy() {
-  const orgs = await OrganizationModel.find({ status: { $ne: 'archived' } }).sort({ name: 1 }).lean()
-  const memberships = await MembershipModel.find({ status: { $ne: 'removed' } })
-    .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string } }>(
-      'userId',
-      'fullName email',
-    )
-    .lean()
+  const [orgs, memberships] = await Promise.all([
+    OrganizationModel.find({ status: { $ne: 'archived' } }).sort({ name: 1 }).lean(),
+    MembershipModel.find({ status: { $ne: 'removed' } })
+      .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string } }>(
+        'userId',
+        'fullName email',
+      )
+      .lean(),
+  ])
+
+  const membersByOrg = new Map<string, typeof memberships>()
+  for (const membership of memberships) {
+    const key = membership.organizationId.toString()
+    const bucket = membersByOrg.get(key)
+    if (bucket) bucket.push(membership)
+    else membersByOrg.set(key, [membership])
+  }
 
   return orgs.map((org) => {
-    const orgMembers = memberships.filter((m) => m.organizationId.toString() === org._id.toString())
+    const orgMembers = membersByOrg.get(org._id.toString()) ?? []
     return {
       organizationId: org._id.toString(),
       organizationName: org.name,

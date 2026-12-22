@@ -76,17 +76,17 @@ type Section =
   | 'Reports'
   | 'Platform Settings'
 
-const navigation: { name: Section; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', icon: LayoutDashboard },
-  { name: 'Organizations', label: 'Organizations', shortLabel: 'Orgs', icon: Building2 },
-  { name: 'People & Access', label: 'Access & Directory', shortLabel: 'Access', icon: Users },
-  { name: 'Projects & Tasks', label: 'Projects & Tasks', shortLabel: 'Work', icon: BriefcaseBusiness },
-  { name: 'Hierarchy', label: 'Tenant Structure', shortLabel: 'Structure', icon: Network },
-  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', icon: Mail },
-  { name: 'Courses & Requests', label: 'Courses & Requests', shortLabel: 'Courses', icon: GraduationCap },
-  { name: 'Audit Log', label: 'Audit Trail', shortLabel: 'Audit', icon: ClipboardList },
-  { name: 'Reports', label: 'Executive Reports', shortLabel: 'Reports', icon: FileBarChart2 },
-  { name: 'Platform Settings', label: 'Platform Governance', shortLabel: 'Settings', icon: Settings2 },
+const navigation: { name: Section; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
+  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', group: 'Platform', icon: LayoutDashboard },
+  { name: 'Organizations', label: 'Organizations', shortLabel: 'Orgs', group: 'Platform', icon: Building2 },
+  { name: 'People & Access', label: 'Access & Directory', shortLabel: 'Access', group: 'Platform', icon: Users },
+  { name: 'Projects & Tasks', label: 'Projects & Tasks', shortLabel: 'Work', group: 'Operations', icon: BriefcaseBusiness },
+  { name: 'Hierarchy', label: 'Tenant Structure', shortLabel: 'Structure', group: 'Operations', icon: Network },
+  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', group: 'Operations', icon: Mail },
+  { name: 'Courses & Requests', label: 'Courses & Requests', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
+  { name: 'Audit Log', label: 'Audit Trail', shortLabel: 'Audit', group: 'Governance', icon: ClipboardList },
+  { name: 'Reports', label: 'Executive Reports', shortLabel: 'Reports', group: 'Governance', icon: FileBarChart2 },
+  { name: 'Platform Settings', label: 'Platform Governance', shortLabel: 'Settings', group: 'Governance', icon: Settings2 },
 ]
 
 const primaryMobileTabs: Section[] = ['Overview', 'Organizations', 'Courses & Requests', 'Audit Log']
@@ -163,7 +163,7 @@ export default function SuperadminDashboardPage() {
         superadminService.people('limit=100'),
         superadminService.hierarchy(),
         superadminService.invitations('limit=100'),
-        superadminService.auditLogs('limit=50'),
+        superadminService.auditLogs('limit=100'),
         superadminService.settings(),
         superadminService.plans(),
         courseService.platformCatalog(),
@@ -224,11 +224,12 @@ export default function SuperadminDashboardPage() {
     let current = true
     const load = async () => {
       try {
-        if (section === 'Hierarchy') {
+        if (section === 'Hierarchy' || section === 'Projects & Tasks') {
           const result = await superadminService.hierarchy()
           if (current) setHierarchy(result.organizations)
-        } else if (section === 'Audit Log') {
-          const result = await superadminService.auditLogs('limit=50')
+        }
+        if (section === 'Audit Log') {
+          const result = await superadminService.auditLogs('limit=100')
           if (current) setAuditLogs(result.items)
         } else if (section === 'Platform Settings') {
           const [cfg, result] = await Promise.all([superadminService.settings(), superadminService.plans()])
@@ -263,6 +264,9 @@ export default function SuperadminDashboardPage() {
     let current = true
     const params = new URLSearchParams({ page: String(platformWorkPage), limit: '50' })
     if (platformWorkSearch) params.set('q', platformWorkSearch)
+    void Promise.resolve().then(() => {
+      if (current) setPlatformWorkLoading(true)
+    })
     Promise.all([superadminService.workProjects(params.toString()), superadminService.workTasks(params.toString())])
       .then(([projectsResult, tasksResult]) => {
         if (!current) return
@@ -342,11 +346,15 @@ export default function SuperadminDashboardPage() {
     if (slices.includes('people')) tasks.push(superadminService.people('limit=100').then((r) => setPeople(r.items)))
     if (slices.includes('hierarchy')) tasks.push(superadminService.hierarchy().then((r) => setHierarchy(r.organizations)))
     if (slices.includes('invites')) tasks.push(superadminService.invitations('limit=100').then((r) => setInvitations(r.items)))
-    if (slices.includes('logs')) tasks.push(superadminService.auditLogs('limit=50').then((r) => setAuditLogs(r.items)))
+    if (slices.includes('logs')) tasks.push(superadminService.auditLogs('limit=100').then((r) => setAuditLogs(r.items)))
     if (slices.includes('plans')) tasks.push(superadminService.plans().then((r) => setPlans(r.items)))
     if (slices.includes('courses')) tasks.push(courseService.platformCatalog().then((r) => setCourses(r.items)))
     if (slices.includes('courseRequests')) tasks.push(courseService.platformRequests().then((r) => setCourseRequests(r.items)))
-    await Promise.all(tasks)
+    try {
+      await Promise.all(tasks)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not refresh platform data.')
+    }
   }
 
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
@@ -903,6 +911,8 @@ function OverviewView({
           icon={Building2}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
+          onClick={() => go('Organizations')}
+          actionLabel="View orgs"
         />
         <CommandMetricCard
           label="Total People"
@@ -911,6 +921,8 @@ function OverviewView({
           icon={Users}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
+          onClick={() => go('People & Access')}
+          actionLabel="View directory"
         />
         <CommandMetricCard
           label="Active Accounts"
@@ -920,6 +932,8 @@ function OverviewView({
           accentClass="bg-[#e6f1eb] text-[#24593d] ring-emerald-400/30"
           barClass="bg-emerald-600"
           progressPercent={overview?.people ? Math.round(((overview.activeAccounts ?? 0) / overview.people) * 100) : undefined}
+          onClick={() => go('People & Access')}
+          actionLabel="View accounts"
         />
         <CommandMetricCard
           label="Access Reviews"
@@ -928,6 +942,8 @@ function OverviewView({
           icon={Activity}
           accentClass="bg-[#f5eaea] text-[#7a2e2e] ring-rose-400/30"
           barClass="bg-rose-500"
+          onClick={() => go('People & Access')}
+          actionLabel="Review access"
         />
       </div>
 
@@ -1390,7 +1406,9 @@ function PeopleView({
 }
 
 function HierarchyView({ hierarchy }: { hierarchy: PlatformHierarchyOrg[] }) {
-  const [openOrgId, setOpenOrgId] = useState<string | null>(() => hierarchy[0]?.organizationId ?? null)
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null | undefined>(undefined)
+  const openOrgId = selectedOrgId === undefined ? (hierarchy[0]?.organizationId ?? null) : selectedOrgId
+  const setOpenOrgId = (next: string | null) => setSelectedOrgId(next)
 
   return (
     <div className="grid gap-5 xl:grid-cols-[1.25fr_0.75fr]">
@@ -1619,6 +1637,18 @@ function InvitationsView({
   )
 }
 
+function formatAuditAction(action: string): string {
+  return action
+    .replace(/[._]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
+function toLocalDateKey(value: string): string {
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function AuditLogView({
   logs,
   scopeFilter,
@@ -1628,6 +1658,32 @@ function AuditLogView({
   scopeFilter: 'all' | 'platform' | 'organization'
   setScopeFilter: (v: 'all' | 'platform' | 'organization') => void
 }) {
+  const [selectedDate, setSelectedDate] = useState('')
+  const [page, setPage] = useState(1)
+  const [prevFilterKey, setPrevFilterKey] = useState(`${scopeFilter}|${selectedDate}`)
+  const pageSize = 10
+
+  const filterKey = `${scopeFilter}|${selectedDate}`
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey)
+    setPage(1)
+  }
+
+  const dateFilteredLogs = useMemo(() => {
+    if (!selectedDate) return logs
+    return logs.filter((log) => toLocalDateKey(log.createdAt) === selectedDate)
+  }, [logs, selectedDate])
+
+  const totalPages = Math.max(1, Math.ceil(dateFilteredLogs.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pagedLogs = useMemo(() => {
+    const start = (currentPage - 1) * pageSize
+    return dateFilteredLogs.slice(start, start + pageSize)
+  }, [dateFilteredLogs, currentPage])
+
+  const rangeStart = dateFilteredLogs.length === 0 ? 0 : (currentPage - 1) * pageSize + 1
+  const rangeEnd = Math.min(currentPage * pageSize, dateFilteredLogs.length)
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1635,9 +1691,10 @@ function AuditLogView({
           {(['all', 'platform', 'organization'] as const).map((sc) => (
             <button
               key={sc}
+              type="button"
               onClick={() => setScopeFilter(sc)}
               className={
-                'rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition ' +
+                'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ' +
                 (scopeFilter === sc
                   ? 'bg-primary text-white shadow-xs'
                   : 'text-text hover:bg-bg')
@@ -1647,41 +1704,114 @@ function AuditLogView({
             </button>
           ))}
         </div>
-        <span className="text-[11px] font-medium text-muted">{logs.length} events shown</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">
+            <span className="text-muted">Date</span>
+            <input
+              type="date"
+              aria-label="Filter audit trail by date"
+              value={selectedDate}
+              onChange={(event) => setSelectedDate(event.target.value)}
+              className="bg-transparent text-xs font-semibold text-text outline-none"
+            />
+          </label>
+          {selectedDate && (
+            <button
+              type="button"
+              onClick={() => setSelectedDate('')}
+              className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text"
+            >
+              Show all dates
+            </button>
+          )}
+          <span className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted tabular-nums">
+            {dateFilteredLogs.length === 0
+              ? '0 events'
+              : `${rangeStart}–${rangeEnd} of ${dateFilteredLogs.length} events`}
+          </span>
+        </div>
       </div>
 
-      <CommandCard title="Security & Audit Log" subtitle="Append-only administrative trail">
-        <div className="divide-y divide-border px-4 sm:px-5">
-          {logs.map((log) => (
+      <CommandCard
+        title="Security & Audit Log"
+        subtitle={
+          selectedDate
+            ? `Showing trail for ${new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
+            : 'Append-only administrative trail · All dates'
+        }
+      >
+        <div className="divide-y divide-border px-4 sm:px-6">
+          {pagedLogs.map((log) => (
             <div
               key={log.id}
-              className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:gap-3"
+              className="flex flex-col gap-2.5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
             >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-                  <ClipboardList className="size-4" />
+              <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+                  <ClipboardList className="size-4.5" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <b className="truncate text-xs text-text">{log.action}</b>
-                    <span className="rounded-full bg-bg px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-text">
+                    <b className="truncate text-sm font-semibold text-text">
+                      {formatAuditAction(log.action)}
+                    </b>
+                    <span className="rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-text">
                       {log.scope}
                     </span>
                   </div>
-                  <small className="mt-1 block truncate text-[10px] text-muted">
-                    {log.targetType} {log.targetId ? `(${log.targetId})` : ''} · by{' '}
+                  <p className="mt-1 truncate text-xs text-muted">
                     {log.actorEmail ?? log.actorRole}
+                    {' · '}
+                    <span className="capitalize">{log.targetType}</span>
                     {log.reason ? ` · ${log.reason}` : ''}
-                  </small>
+                  </p>
                 </div>
               </div>
-              <small className="pl-12 text-[10px] text-muted sm:pl-0 sm:shrink-0">
-                {new Date(log.createdAt).toLocaleString()}
-              </small>
+              <time className="pl-13 text-xs font-medium text-muted sm:shrink-0 sm:pl-0 tabular-nums">
+                {new Date(log.createdAt).toLocaleString(undefined, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}
+              </time>
             </div>
           ))}
-          {logs.length === 0 && <CommandEmptyBlock text="No audit events recorded yet." />}
+          {pagedLogs.length === 0 && (
+            <CommandEmptyBlock
+              text={
+                selectedDate
+                  ? 'No audit events recorded on this date.'
+                  : 'No audit events recorded yet.'
+              }
+            />
+          )}
         </div>
+
+        {dateFilteredLogs.length > pageSize && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-slate-50/60 px-4 py-3 sm:px-6">
+            <span className="text-xs font-medium text-muted tabular-nums">
+              Page {currentPage} of {totalPages}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="sr-btn-glass rounded-xl px-3.5 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="sr-btn-glass rounded-xl px-3.5 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </CommandCard>
     </div>
   )
@@ -2108,7 +2238,7 @@ function CoursesAndRequestsView({
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-slate-50/60 px-4 py-3">
-          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+          <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
             <input
               value={requestQuery}
@@ -2201,7 +2331,7 @@ function CoursesAndRequestsView({
                         aria-label={`Organization for ${request.employee.fullName}`}
                         value={selectedOrganizations[request.id] ?? ''}
                         onChange={(event) => onSelectOrganization(request.id, event.target.value)}
-                        className="sr-input h-10 min-w-52 rounded-xl border px-3 text-xs"
+                        className="sr-input h-10 w-full rounded-xl border px-3 text-xs sm:w-auto sm:min-w-52"
                       >
                         <option value="">Route to organization</option>
                         {organizations.map((organization) => (
@@ -2246,7 +2376,7 @@ function SearchInput({
   placeholder: string
 }) {
   return (
-    <div className="relative min-w-[220px] flex-1">
+    <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1">
       <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
       <input
         aria-label={placeholder}
@@ -2361,46 +2491,57 @@ function CommandModalForm({
               <ModalField label="Storage (MB)" name="maxStorageMb" type="number" defaultValue={5120} placeholder="5120" required />
             </div>
           </>
-        ) : (
-          <>
-            <label className="block text-[11px] font-semibold text-text">
-              Organization
-              <select
-                name="organizationId"
+        ) : (() => {
+          const activeOrgs = organizations.filter((o) => o.status === 'active')
+          return (
+            <>
+              <label className="block text-[11px] font-semibold text-text">
+                Organization
+                <select
+                  name="organizationId"
+                  required
+                  disabled={activeOrgs.length === 0}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs text-text disabled:opacity-60"
+                >
+                  {activeOrgs.length === 0 ? (
+                    <option value="">No active organizations available</option>
+                  ) : (
+                    activeOrgs.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+              {activeOrgs.length === 0 && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] font-medium text-amber-900">
+                  Create or activate an organization first before inviting an Organization Admin.
+                </p>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ModalField label="First name" name="firstName" placeholder="First name" />
+                <ModalField label="Last name" name="lastName" placeholder="Last name" />
+              </div>
+              <ModalField
+                label="Work email"
+                name="email"
+                placeholder="admin@organization.com"
+                type="email"
                 required
-                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs text-text"
-              >
-                {organizations
-                  .filter((o) => o.status === 'active')
-                  .map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <ModalField label="First name" name="firstName" placeholder="First name" />
-              <ModalField label="Last name" name="lastName" placeholder="Last name" />
-            </div>
-            <ModalField
-              label="Work email"
-              name="email"
-              placeholder="admin@organization.com"
-              type="email"
-              required
-            />
-            <ModalField
-              label="Designation"
-              name="designation"
-              placeholder="Organization Admin"
-              defaultValue="Organization Admin"
-            />
-            <p className="rounded-xl border border-border bg-primary-soft p-3 text-[10px] leading-4 text-text">
-              The backend emails a temporary password and a single-use setup link. The invitee chooses a new password during onboarding.
-            </p>
-          </>
-        )}
+              />
+              <ModalField
+                label="Designation"
+                name="designation"
+                placeholder="Organization Admin"
+                defaultValue="Organization Admin"
+              />
+              <p className="rounded-xl border border-border bg-primary-soft p-3 text-[10px] leading-4 text-text">
+                The backend emails a temporary password and a single-use setup link. The invitee chooses a new password during onboarding.
+              </p>
+            </>
+          )
+        })()}
 
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <button
@@ -2412,7 +2553,7 @@ function CommandModalForm({
           </button>
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || (kind === 'invite' && organizations.filter((o) => o.status === 'active').length === 0)}
             className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
           >
             {busy
