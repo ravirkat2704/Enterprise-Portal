@@ -12,9 +12,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  RefreshCw,
-  Search,
-  Settings2,
   ShieldAlert,
   ShieldCheck,
   X,
@@ -137,7 +134,6 @@ export function CommandShell<T extends string>({
   fallbackUserLabel,
   roleLabel,
   busy,
-  onRefresh,
   primaryAction,
   secondaryAction,
   notice,
@@ -162,7 +158,7 @@ export function CommandShell<T extends string>({
   fallbackUserLabel: string
   roleLabel: string
   busy: boolean
-  onRefresh: () => void
+  onRefresh?: () => void
   primaryAction?: { label: string; mobileLabel?: string; onClick: () => void; icon?: LucideIcon }
   secondaryAction?: { label: string; onClick: () => void; icon?: LucideIcon }
   notice: string
@@ -174,8 +170,6 @@ export function CommandShell<T extends string>({
   children: ReactNode
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [commandOpen, setCommandOpen] = useState(false)
-  const [commandQuery, setCommandQuery] = useState('')
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationRecord[]>([])
@@ -366,16 +360,10 @@ export function CommandShell<T extends string>({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setCommandOpen((prev) => !prev)
-        return
-      }
       if (e.key === 'Escape') {
         setAccountMenuOpen(false)
         setDrawerOpen(false)
         setNotifOpen(false)
-        setCommandOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -594,34 +582,6 @@ export function CommandShell<T extends string>({
 
           <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LiveClock />
-            <button
-              type="button"
-              onClick={() => {
-                setCommandQuery('')
-                setCommandOpen(true)
-              }}
-              aria-label="Quick jump (Ctrl+K)"
-              className="sr-btn-glass hidden h-9 items-center gap-2 rounded-xl px-3 text-xs text-[#475569] md:inline-flex"
-            >
-              <Search className="size-3.5 text-[#60a5fa]" />
-              <span>Quick jump…</span>
-              <kbd className="rounded bg-[#eff6ff] px-1.5 py-0.5 font-mono-meta text-[10px] font-bold text-[#3b82f6]">
-                ⌘K
-              </kbd>
-            </button>
-
-            <button
-              onClick={() => {
-                onRefresh()
-    refreshNotifications(notificationFilter === 'unread')
-              }}
-              disabled={busy}
-              aria-label="Sync workspace data"
-              className="sr-btn-glass inline-flex size-9 items-center justify-center gap-1.5 rounded-xl p-0 text-xs font-semibold sm:w-auto sm:px-2.5 disabled:opacity-60"
-            >
-              <RefreshCw className={'size-3.5 text-[#3b82f6] ' + (busy ? 'animate-spin' : '')} />
-              <span className="hidden sm:inline">{busy ? 'Syncing…' : 'Sync'}</span>
-            </button>
 
             {secondaryAction && (
               <button
@@ -855,66 +815,6 @@ export function CommandShell<T extends string>({
           </motion.div>
         </main>
       </div>
-
-      {/* Quick-Jump Command Palette */}
-      {commandOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 p-4 pt-20 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setCommandOpen(false)
-          }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Quick jump navigation"
-            className="sr-modal w-full max-w-md overflow-hidden rounded-2xl"
-          >
-            <div className="flex items-center gap-2.5 border-b border-[#dfe4f5] px-4 py-3">
-              <Search className="size-4 text-[#4f46e5]" />
-              <input
-                autoFocus
-                value={commandQuery}
-                onChange={(e) => setCommandQuery(e.target.value)}
-                placeholder="Jump to module…"
-                className="w-full bg-transparent text-sm text-[#0f172a] outline-none placeholder:text-[#64748b]"
-              />
-              <kbd className="rounded bg-[#eef2ff] px-1.5 py-0.5 font-mono-meta text-[10px] font-bold text-[#4f46e5]">
-                ESC
-              </kbd>
-            </div>
-            <div className="sr-scroll max-h-72 space-y-1 overflow-y-auto p-2">
-              {navItems
-                .filter((item) =>
-                  (item.label ?? item.name).toLowerCase().includes(commandQuery.trim().toLowerCase()),
-                )
-                .map(({ name, label, icon: Icon, badge }) => (
-                  <button
-                    key={name}
-                    onClick={() => {
-                      setCommandOpen(false)
-                      selectTab(name)
-                    }}
-                    className={
-                      'flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ' +
-                      (activeSection === name
-                        ? 'bg-gradient-to-r from-[#3b82f6] to-[#60a5fa] text-white'
-                        : 'text-[#0f172a] hover:bg-[#eff6ff]')
-                    }
-                  >
-                    <Icon className={'size-4 ' + (activeSection === name ? 'text-white' : 'text-[#60a5fa]')} />
-                    <span className="flex-1 truncate">{label ?? name}</span>
-                    {typeof badge === 'number' && badge > 0 && (
-                      <span className="rounded-full bg-[#fbbf24] px-2 py-0.5 text-[10px] font-bold text-[#0f172a]">
-                        {badge}
-                      </span>
-                    )}
-                  </button>
-                ))}
-            </div>
-          </section>
-        </div>
-      )}
 
       {/* Floating Toast */}
       {notice && (
