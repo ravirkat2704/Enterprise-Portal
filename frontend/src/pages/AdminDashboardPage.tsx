@@ -1322,7 +1322,11 @@ function Projects({
               >
                 <Paperclip className="size-3" /> Documents
               </button>
-              <button type="button" onClick={() => onOpenDiscussion(p)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[10px] font-semibold text-text hover:bg-slate-50">
+              <button
+                type="button"
+                onClick={() => onOpenDiscussion(p)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+              >
                 <MessageCircle className="size-3" /> Discuss
               </button>
             </div>
@@ -1374,7 +1378,11 @@ function Projects({
                   >
                     <Paperclip className="size-3" /> Docs
                   </button>
-                  <button type="button" onClick={() => onOpenDiscussion(p)} className="ml-2 inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold text-text hover:bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => onOpenDiscussion(p)}
+                    className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1.5 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+                  >
                     <MessageCircle className="size-3" /> Discuss
                   </button>
                 </td>
