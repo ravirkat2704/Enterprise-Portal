@@ -13,6 +13,7 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   X,
