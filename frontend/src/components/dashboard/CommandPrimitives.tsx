@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RefreshCw,
   Settings2,
   ShieldAlert,
   ShieldCheck,
@@ -135,6 +136,7 @@ export function CommandShell<T extends string>({
   fallbackUserLabel,
   roleLabel,
   busy,
+  onRefresh,
   primaryAction,
   secondaryAction,
   notice,
@@ -583,6 +585,21 @@ export function CommandShell<T extends string>({
 
           <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LiveClock />
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={() => {
+                  onRefresh()
+                  refreshNotifications()
+                }}
+                disabled={busy}
+                aria-label="Refresh workspace data"
+                className="sr-btn-glass inline-flex size-9 items-center justify-center gap-1.5 rounded-xl p-0 text-xs font-semibold sm:w-auto sm:px-2.5 disabled:opacity-60"
+              >
+                <RefreshCw className={'size-3.5 text-[#3b82f6] ' + (busy ? 'animate-spin' : '')} />
+                <span className="hidden sm:inline">{busy ? 'Refreshing…' : 'Refresh'}</span>
+              </button>
+            )}
 
             {secondaryAction && (
               <button
