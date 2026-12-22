@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { subscribeToRealtime } from '../../lib/realtime'
 import type { AuthUser } from '../../types/auth'
-import { workspaceService, type NotificationRecord } from '../../services/workspaceService'
+import { workspaceService, type NotificationPreferences, type NotificationRecord } from '../../services/workspaceService'
 import { DecorativeRibbons } from '../DecorativeRibbons'
 import { KpiSparkline } from './DashboardCharts'
 
@@ -173,6 +173,12 @@ export function CommandShell<T extends string>({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationRecord[]>([])
+  const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread'>('all')
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>({
+    tasks: true, projects: true, team: true, learning: true, other: true,
+  })
+  const [notificationSettingsOpen, setNotificationSettingsOpen] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
   const [railWidth, setRailWidth] = useState<number>(() => {
     if (!adjustableSidebar) return 256
     const saved = Number(localStorage.getItem('sa_rail_width'))
@@ -189,30 +195,35 @@ export function CommandShell<T extends string>({
   useEffect(() => {
     if (!user) return
     let active = true
-    const load = () => {
+    const load = (unread = false) => {
       workspaceService
-        .notifications()
+        .notifications(unread)
         .then((res) => {
           if (active) setNotifications(res.items ?? [])
         })
         .catch(() => {})
     }
-    load()
+    load(notificationFilter === 'unread')
+    workspaceService.notificationPreferences()
+      .then((result) => {
+        if (active) setNotificationPreferences(result.preferences)
+      })
+      .catch(() => {})
     const unsubscribe = subscribeToRealtime({
       onNotification: () => {
-        load()
+        load(notificationFilter === 'unread')
       },
     })
     return () => {
       active = false
       unsubscribe()
     }
-  }, [user])
+  }, [notificationFilter, user])
 
-  function refreshNotifications() {
+  function refreshNotifications(unread = false) {
     if (!user) return
     workspaceService
-      .notifications()
+      .notifications(unread)
       .then((res) => setNotifications(res.items ?? []))
       .catch(() => {})
   }
@@ -231,6 +242,76 @@ export function CommandShell<T extends string>({
       // Ignore
     }
   }
+
+  async function markAllRead() {
+    try {
+      await workspaceService.markAllNotificationsRead()
+      const readAt = new Date().toISOString()
+      setNotifications((prev) => prev.map((item) => item.readAt ? item : { ...item, readAt }))
+      setNotificationError('')
+    } catch (cause) {
+      setNotificationError(cause instanceof Error ? cause.message : 'Could not mark notifications as read.')
+    }
+  }
+
+  async function updateNotificationPreference(key: keyof NotificationPreferences, enabled: boolean) {
+    const previous = notificationPreferences
+    const next = { ...previous, [key]: enabled }
+    setNotificationPreferences(next)
+    try {
+      const result = await workspaceService.updateNotificationPreferences({ [key]: enabled })
+      setNotificationPreferences(result.preferences)
+      setNotificationError('')
+    } catch (cause) {
+      setNotificationPreferences(previous)
+      setNotificationError(cause instanceof Error ? cause.message : 'Could not save notification preferences.')
+    }
+  }
+
+  function openNotification(item: NotificationRecord) {
+    if (!item.readAt) void markRead(item.id)
+    const kind = `${item.entityType ?? ''} ${item.type}`.toLowerCase()
+    const keywords = kind.includes('review')
+      ? ['review']
+      : kind.includes('task')
+        ? ['task']
+      : kind.includes('project')
+        ? ['project']
+        : kind.includes('course')
+          ? ['course']
+          : kind.includes('invitation') || kind.includes('member')
+            ? ['people', 'team', 'invitation']
+            : ['activity']
+    const destination = navItems.find((navItem) => {
+      const searchable = `${String(navItem.name)} ${navItem.label ?? ''} ${navItem.shortLabel ?? ''}`.toLowerCase()
+      return keywords.some((keyword) => searchable.includes(keyword))
+    })
+    if (destination) onSelectSection(destination.name)
+    setNotifOpen(false)
+    window.dispatchEvent(new CustomEvent('workspace:notification-open', { detail: item }))
+  }
+
+  const visibleNotifications = notificationFilter === 'unread'
+    ? notifications.filter((item) => !item.readAt)
+    : notifications
+  const notificationGroups = visibleNotifications.reduce<Array<{ label: string; items: NotificationRecord[] }>>((groups, item) => {
+    const date = new Date(item.createdAt)
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const yesterday = new Date(today)
+    yesterday.setDate(yesterday.getDate() - 1)
+    const itemDay = new Date(date)
+    itemDay.setHours(0, 0, 0, 0)
+    const label = itemDay.getTime() === today.getTime()
+      ? 'Today'
+      : itemDay.getTime() === yesterday.getTime()
+        ? 'Yesterday'
+        : 'Earlier'
+    const group = groups.find((candidate) => candidate.label === label)
+    if (group) group.items.push(item)
+    else groups.push({ label, items: [item] })
+    return groups
+  }, [])
 
   function toggleRailCollapsed() {
     setRailCollapsed((prev) => {
@@ -532,7 +613,7 @@ export function CommandShell<T extends string>({
                   setAccountMenuOpen(false)
                   setNotifOpen((v) => {
                     const next = !v
-                    if (next) refreshNotifications()
+                    if (next) refreshNotifications(notificationFilter === 'unread')
                     return next
                   })
                 }}
@@ -555,49 +636,123 @@ export function CommandShell<T extends string>({
                     onClick={() => setNotifOpen(false)}
                     className="fixed inset-0 z-20 cursor-default"
                   />
-                  <div className="sr-popover fixed inset-x-3 top-[68px] z-30 w-auto rounded-2xl p-3.5 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-80">
-                    <div className="flex items-center justify-between border-b border-[#dfe4f5] pb-2.5">
-                      <span className="text-xs font-bold text-[#0f172a]">Notifications</span>
-                      <span className="rounded-full bg-[#eef2ff] px-2 py-0.5 text-[11px] font-bold text-[#4f46e5] tabular-nums">
-                        {unreadCount} unread
-                      </span>
-                    </div>
-                    <div className="sr-scroll mt-2 max-h-72 space-y-1.5 overflow-y-auto">
-                      {notifications.length > 0 ? (
-                        notifications.slice(0, 12).map((item) => (
-                          <div
-                            key={item.id}
-                            className={
-                              'rounded-xl border p-2.5 text-xs transition ' +
-                              (item.readAt
-                                ? 'border-[#dfe4f5] bg-[#f8fafc] text-[#475569]'
-                                : 'border-[#c7d2fe] bg-[#eef2ff] text-[#0f172a]')
-                            }
+                  <div className="sr-popover fixed inset-x-3 top-[68px] z-30 w-auto rounded-2xl p-3.5 sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[min(24rem,calc(100vw-1.5rem))]">
+                    <div className="flex items-center justify-between gap-2 border-b border-[#dfe4f5] pb-2.5">
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-[#0f172a]">Notifications</span>
+                        <span className="ml-2 rounded-full bg-[#eef2ff] px-2 py-0.5 text-[11px] font-bold text-[#4f46e5] tabular-nums">
+                          {unreadCount} unread
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {!notificationSettingsOpen && unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void markAllRead()}
+                            className="rounded-lg px-2 py-1 text-[10px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff]"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="font-semibold text-[#0f172a]">{item.title}</p>
-                              {!item.readAt && (
-                                <button
-                                  type="button"
-                                  onClick={() => void markRead(item.id)}
-                                  title="Mark as read"
-                                  aria-label="Mark notification as read"
-                                  className="shrink-0 rounded p-0.5 text-[#4f46e5] hover:bg-white"
-                                >
-                                  <Check className="size-3.5" />
-                                </button>
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-[11px] leading-4 text-[#475569]">{item.message}</p>
-                            <p className="mt-1 text-[10px] text-[#64748b] tabular-nums">
-                              {new Date(item.createdAt).toLocaleString()}
-                            </p>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="py-6 text-center text-xs text-[#64748b]">No notifications yet.</p>
-                      )}
+                            Mark all read
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={notificationSettingsOpen ? 'Back to notifications' : 'Notification settings'}
+                          title={notificationSettingsOpen ? 'Back to notifications' : 'Notification settings'}
+                          onClick={() => setNotificationSettingsOpen((value) => !value)}
+                          className="grid size-7 place-items-center rounded-lg text-[#475569] hover:bg-[#eef2ff] hover:text-[#1d4ed8]"
+                        >
+                          <Settings2 className="size-3.5" />
+                        </button>
+                      </div>
                     </div>
+                    {notificationError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2 text-[10px] text-rose-700">{notificationError}</p>}
+                    {notificationSettingsOpen ? (
+                      <div className="space-y-1.5 pt-2">
+                        <p className="px-1 pb-1 text-[10px] leading-4 text-[#64748b]">Choose which in-app notifications you receive.</p>
+                        {([
+                          ['tasks', 'Tasks and reviews'],
+                          ['projects', 'Projects'],
+                          ['team', 'Team and invitations'],
+                          ['learning', 'Courses'],
+                          ['other', 'Other updates'],
+                        ] as const).map(([key, label]) => (
+                          <label key={key} className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-xs text-[#334155] hover:bg-[#f8fafc]">
+                            <span>{label}</span>
+                            <input
+                              type="checkbox"
+                              checked={notificationPreferences[key]}
+                              onChange={(event) => void updateNotificationPreference(key, event.target.checked)}
+                              className="size-3.5 accent-[#2563eb]"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-[#f1f5f9] p-1">
+                          {(['all', 'unread'] as const).map((filter) => (
+                            <button
+                              key={filter}
+                              type="button"
+                              onClick={() => {
+                                setNotificationFilter(filter)
+                                refreshNotifications(filter === 'unread')
+                              }}
+                              className={'rounded-md px-2 py-1.5 text-[10px] font-semibold capitalize ' + (notificationFilter === filter ? 'bg-white text-[#1d4ed8] shadow-sm' : 'text-[#64748b]')}
+                            >
+                              {filter}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="sr-scroll mt-2 max-h-[min(60vh,460px)] space-y-2 overflow-y-auto">
+                          {notificationGroups.length > 0 ? (
+                            notificationGroups.map((group) => (
+                              <section key={group.label}>
+                                <h3 className="px-1 pb-1 text-[10px] font-bold uppercase tracking-wide text-[#64748b]">{group.label}</h3>
+                                <div className="space-y-1.5">
+                                  {group.items.map((item) => (
+                                    <div
+                                      key={item.id}
+                                      role="button"
+                                      tabIndex={0}
+                                      onClick={() => openNotification(item)}
+                                      onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                          event.preventDefault()
+                                          openNotification(item)
+                                        }
+                                      }}
+                                      className={'cursor-pointer rounded-xl border p-2.5 text-left text-xs transition hover:-translate-y-px hover:shadow-sm ' + (item.readAt ? 'border-[#dfe4f5] bg-[#f8fafc] text-[#475569]' : 'border-[#c7d2fe] bg-[#eef2ff] text-[#0f172a]')}
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <p className="font-semibold text-[#0f172a]">{item.title}</p>
+                                        {!item.readAt && (
+                                          <button
+                                            type="button"
+                                            onClick={(event) => { event.stopPropagation(); void markRead(item.id) }}
+                                            title="Mark as read"
+                                            aria-label="Mark notification as read"
+                                            className="shrink-0 rounded p-0.5 text-[#4f46e5] hover:bg-white"
+                                          >
+                                            <Check className="size-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                      <p className="mt-0.5 text-[11px] leading-4 text-[#475569]">{item.message}</p>
+                                      <p className="mt-1 text-[10px] text-[#64748b] tabular-nums">
+                                        {new Date(item.createdAt).toLocaleString()}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              </section>
+                            ))
+                          ) : (
+                            <p className="py-6 text-center text-xs text-[#64748b]">{notificationFilter === 'unread' ? 'You’re all caught up.' : 'No notifications yet.'}</p>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </>
               )}
