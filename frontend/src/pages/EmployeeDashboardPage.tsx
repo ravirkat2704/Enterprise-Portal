@@ -12,6 +12,7 @@ import {
   FileBarChart2,
   GraduationCap,
   LayoutDashboard,
+  MessageCircle,
   Paperclip,
   Search,
   UserRound,
@@ -974,20 +975,36 @@ function MyProjects({ projects, tasks, onDiscuss }: { projects: ProjectRecord[];
       {projects.map((p) => {
         const list = tasks.filter((t) => t.projectId === p.id && t.status !== 'cancelled')
         const done = list.filter((t) => t.status === 'completed').length
+        const open = list.length - done
         const progress = list.length ? Math.round((done / list.length) * 100) : 0
         return (
-          <CommandCard key={p.id} title={p.name} subtitle="Project with your assigned work" padded>
-            <p className="flex items-center justify-between text-[11px] text-muted">
-              <span>Your task completion</span>
-              <b className="text-sm text-text">{progress}%</b>
-            </p>
-            <div className="mt-2.5">
-              <CommandProgressBar percent={progress} heightClass="h-1.5" />
+          <CommandCard key={p.id} title={p.name} subtitle="Assigned project workspace" padded>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-muted">Your task completion</span>
+              <b className="font-bold text-[#1d4ed8] tabular-nums">{progress}%</b>
             </div>
-            <p className="mt-3 text-[10px] text-muted">
-              {list.length} assigned tasks · {list.length - done} open
-            </p>
-            <button type="button" onClick={() => onDiscuss(p)} className="sr-btn-glass mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold">Discuss with project team</button>
+            <div className="mt-2.5">
+              <CommandProgressBar percent={progress} heightClass="h-2" />
+            </div>
+            <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="rounded-full bg-[#eff6ff] px-2.5 py-0.5 font-semibold text-[#1d4ed8] tabular-nums">
+                {list.length} assigned
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700 tabular-nums">
+                {open} open
+              </span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 tabular-nums">
+                {done} done
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onDiscuss(p)}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff]/80 px-3.5 py-2.5 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+            >
+              <MessageCircle className="size-4" />
+              Open Team Discussion
+            </button>
           </CommandCard>
         )
       })}

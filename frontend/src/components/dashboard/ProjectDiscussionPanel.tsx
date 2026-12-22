@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { MessageCircle, Send } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { motion } from 'motion/react'
+import { MessageCircle, Search, Send, X } from 'lucide-react'
 import { subscribeToProjectRoom, subscribeToRealtime } from '../../lib/realtime'
 import { isSafeAvatarUrl } from '../../lib/utils'
 import type { AuthUser } from '../../types/auth'
@@ -19,6 +20,8 @@ export function ProjectDiscussionPanel({
 }) {
   const [messages, setMessages] = useState<ProjectDiscussionMessage[]>([])
   const [body, setBody] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const [error, setError] = useState('')
   const [prevProjectId, setPrevProjectId] = useState(projectId)
   const [busy, setBusy] = useState(false)
@@ -98,10 +101,29 @@ export function ProjectDiscussionPanel({
   }, [realtimeConnected, refresh])
 
   useEffect(() => {
-    if (listRef.current) {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  useEffect(() => {
+    if (listRef.current && !searchQuery) {
       listRef.current.scrollTop = listRef.current.scrollHeight
     }
-  }, [messages.length])
+  }, [messages.length, searchQuery])
+
+  const visibleMessages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return messages
+    return messages.filter(
+      (m) =>
+        m.body.toLowerCase().includes(q) ||
+        m.authorName.toLowerCase().includes(q) ||
+        (m.authorDesignation ?? '').toLowerCase().includes(q),
+    )
+  }, [messages, searchQuery])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -134,180 +156,251 @@ export function ProjectDiscussionPanel({
   }
 
   return (
-    <section className="fixed inset-x-3 bottom-3 z-50 flex max-h-[min(82vh,680px)] flex-col overflow-hidden rounded-2xl border border-[#cbd5e1]/80 bg-white shadow-[0_24px_60px_-15px_rgba(15,23,42,0.35)] sm:inset-x-auto sm:right-6 sm:w-[min(460px,calc(100vw-3rem))]">
-      <header className="flex items-center justify-between gap-3 border-b border-white/10 bg-gradient-to-r from-[#09152b] via-[#13326b] to-[#1d4ed8] px-4 py-3.5 text-white">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/12 ring-1 ring-white/20">
-            <MessageCircle className="size-4 text-sky-200" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="truncate text-sm font-bold tracking-tight">Project Discussion</h2>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
-                <span
-                  className={
-                    'size-1.5 rounded-full ' +
-                    (realtimeConnected ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-amber-300')
-                  }
-                />
-                {realtimeConnected ? 'Live' : 'Syncing'}
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/35 backdrop-blur-[2px]"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <motion.aside
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Project discussion for ${projectName}`}
+        className="flex h-full w-full flex-col bg-white shadow-[-20px_0_60px_-15px_rgba(9,21,43,0.3)] sm:max-w-[520px]"
+      >
+        <header className="shrink-0 border-b border-white/10 bg-gradient-to-r from-[#09152b] via-[#122d61] to-[#1d4ed8] px-5 py-4 text-white">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/12 ring-1 ring-white/20">
+                <MessageCircle className="size-4.5 text-sky-200" />
               </span>
-            </div>
-            <p className="mt-0.5 truncate text-[11px] text-sky-100/80">
-              {projectName} · {messages.length} {messages.length === 1 ? 'message' : 'messages'}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close discussion"
-          className="grid size-8 shrink-0 place-items-center rounded-xl text-base text-sky-100 transition hover:bg-white/15 hover:text-white"
-        >
-          ×
-        </button>
-      </header>
-
-      <div ref={listRef} className="sr-scroll min-h-48 flex-1 space-y-3 overflow-y-auto bg-[#f8fafc] p-4">
-        {messages.map((message, index) => {
-          const prevDate = index > 0 ? new Date(messages[index - 1]!.createdAt).toDateString() : ''
-          const currDate = new Date(message.createdAt).toDateString()
-          const showDateDivider = currDate !== prevDate
-          const dateLabel =
-            currDate === todayStr
-              ? 'Today'
-              : currDate === yesterdayStr
-                ? 'Yesterday'
-                : new Date(message.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })
-
-          const isMine = Boolean(
-            currentUser?.membershipId && message.authorMembershipId
-              ? message.authorMembershipId === currentUser.membershipId
-              : currentUser?.fullName && message.authorName === currentUser.fullName,
-          )
-          const roleLabel = message.authorDesignation
-            ? `${message.authorRole ? `${message.authorRole} · ` : ''}${message.authorDesignation}`
-            : message.authorRole || (isMine ? currentUser?.designation || currentUser?.role : 'Member')
-          const initials = message.authorName
-            .split(' ')
-            .map((part) => part[0])
-            .slice(0, 2)
-            .join('')
-            .toUpperCase()
-
-          return (
-            <div key={message.id} className="space-y-3">
-              {showDateDivider && (
-                <div className="flex items-center justify-center py-1">
-                  <span className="rounded-full border border-border bg-white px-3 py-0.5 text-[10px] font-semibold text-muted shadow-2xs">
-                    {dateLabel}
-                  </span>
-                </div>
-              )}
-              <div className={`flex items-end gap-2 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
-                {isSafeAvatarUrl(message.authorAvatarUrl) ? (
-                  <img
-                    src={message.authorAvatarUrl}
-                    alt={message.authorName}
-                    className="size-7 shrink-0 rounded-full object-cover ring-1 ring-border"
-                  />
-                ) : (
-                  <span
-                    className={
-                      'grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-bold shadow-2xs ' +
-                      (isMine ? 'bg-[#1d4ed8] text-white' : 'bg-slate-200 text-[#0f172a]')
-                    }
-                  >
-                    {initials || 'U'}
-                  </span>
-                )}
-
-                <article
-                  className={
-                    'max-w-[80%] rounded-2xl px-3.5 py-2.5 shadow-xs transition ' +
-                    (isMine
-                      ? 'rounded-br-sm bg-gradient-to-br from-[#1d4ed8] to-[#2563eb] text-white'
-                      : 'rounded-bl-sm border border-[#e2e8f0] bg-white text-[#0f172a]')
-                  }
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <b className="text-[11px] font-bold">{isMine ? 'You' : message.authorName}</b>
-                    {roleLabel && (
-                      <span
-                        className={
-                          'rounded-full px-2 py-0.5 text-[9px] font-semibold capitalize ' +
-                          (isMine ? 'bg-white/20 text-sky-100' : 'bg-[#eff6ff] text-[#1d4ed8]')
-                        }
-                      >
-                        {roleLabel}
-                      </span>
-                    )}
-                  </div>
-                  <p
-                    className={
-                      'mt-1 whitespace-pre-wrap break-words text-xs leading-5 ' +
-                      (isMine ? 'text-white' : 'text-[#334155]')
-                    }
-                  >
-                    {message.body}
-                  </p>
-                  <time
-                    className={
-                      'mt-1 block text-right text-[10px] tabular-nums ' +
-                      (isMine ? 'text-sky-100/85' : 'text-muted')
-                    }
-                  >
-                    {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </time>
-                </article>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-bold tracking-tight">{projectName}</h2>
+                <p className="mt-0.5 truncate text-xs text-sky-100/80">
+                  Team Discussion · {messages.length} {messages.length === 1 ? 'message' : 'messages'}
+                </p>
               </div>
             </div>
-          )
-        })}
-        {!messages.length && !error && (
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <span className="grid size-11 place-items-center rounded-2xl bg-[#eff6ff] text-[#2563eb]">
-              <MessageCircle className="size-5" />
-            </span>
-            <p className="mt-3 text-xs font-semibold text-[#0f172a]">No messages yet</p>
-            <p className="mt-1 text-[11px] text-muted">Start the conversation with your project team.</p>
-          </div>
-        )}
-        {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
-      </div>
-
-      <form onSubmit={(event) => void submit(event)} className="border-t border-border bg-white p-3">
-        <label className="sr-only" htmlFor="project-discussion-message">Message</label>
-        <div className="flex items-end gap-2 rounded-2xl border border-border bg-slate-50/70 p-2 focus-within:border-[#3b82f6] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#3b82f6]/15">
-          <textarea
-            id="project-discussion-message"
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault()
-                if (!busy && body.trim()) {
-                  event.currentTarget.form?.requestSubmit()
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen((prev) => !prev)
+                  if (searchOpen) setSearchQuery('')
+                }}
+                aria-label="Search messages"
+                className={
+                  'grid size-8 place-items-center rounded-xl transition ' +
+                  (searchOpen ? 'bg-white/20 text-white' : 'text-sky-100 hover:bg-white/15 hover:text-white')
                 }
-              }
-            }}
-            maxLength={4000}
-            rows={2}
-            placeholder="Write a message to the project team…"
-            className="max-h-28 min-h-[42px] flex-1 resize-none bg-transparent px-2 py-1.5 text-xs text-[#0f172a] outline-none placeholder:text-muted"
-          />
-          <button
-            type="submit"
-            disabled={busy || !body.trim()}
-            aria-label="Send message"
-            className="sr-btn-primary inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-45"
-          >
-            <Send className="size-3.5" />
-            <span>Send</span>
-          </button>
+              >
+                <Search className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close discussion"
+                className="grid size-8 place-items-center rounded-xl text-sky-100 transition hover:bg-white/15 hover:text-white"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          {searchOpen && (
+            <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 backdrop-blur-xs">
+              <Search className="size-3.5 shrink-0 text-sky-200" />
+              <input
+                autoFocus
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search messages or team members…"
+                className="w-full bg-transparent text-xs text-white outline-none placeholder:text-sky-100/65"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-[11px] font-semibold text-sky-200 hover:text-white"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+        </header>
+
+        <div ref={listRef} className="sr-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto bg-[#f4f7fb] px-4 py-4 sm:px-5">
+          {visibleMessages.map((message, index) => {
+            const prev = index > 0 ? visibleMessages[index - 1] : undefined
+            const prevDate = prev ? new Date(prev.createdAt).toDateString() : ''
+            const currDate = new Date(message.createdAt).toDateString()
+            const showDateDivider = currDate !== prevDate
+            const dateLabel =
+              currDate === todayStr
+                ? 'Today'
+                : currDate === yesterdayStr
+                  ? 'Yesterday'
+                  : new Date(message.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })
+
+            const isMine = Boolean(
+              currentUser?.membershipId && message.authorMembershipId
+                ? message.authorMembershipId === currentUser.membershipId
+                : currentUser?.fullName && message.authorName === currentUser.fullName,
+            )
+            const sameAuthorAsPrev = Boolean(
+              prev &&
+                !showDateDivider &&
+                ((prev.authorMembershipId &&
+                  message.authorMembershipId &&
+                  prev.authorMembershipId === message.authorMembershipId) ||
+                  (!prev.authorMembershipId && !message.authorMembershipId && prev.authorName === message.authorName)),
+            )
+
+            const roleLabel = message.authorDesignation
+              ? `${message.authorRole ? `${message.authorRole} · ` : ''}${message.authorDesignation}`
+              : message.authorRole || (isMine ? currentUser?.designation || currentUser?.role : 'Member')
+            const initials = message.authorName
+              .split(' ')
+              .map((part) => part[0])
+              .slice(0, 2)
+              .join('')
+              .toUpperCase()
+
+            return (
+              <div key={message.id} className={sameAuthorAsPrev ? 'pt-0.5' : 'pt-2.5'}>
+                {showDateDivider && (
+                  <div className="my-3 flex items-center gap-3">
+                    <span className="h-px flex-1 bg-[#dce5f2]" />
+                    <span className="rounded-full border border-[#dce5f2] bg-white px-3 py-0.5 text-[11px] font-semibold text-muted shadow-2xs">
+                      {dateLabel}
+                    </span>
+                    <span className="h-px flex-1 bg-[#dce5f2]" />
+                  </div>
+                )}
+                <div className={`flex items-end gap-2.5 ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                  {!sameAuthorAsPrev ? (
+                    isSafeAvatarUrl(message.authorAvatarUrl) ? (
+                      <img
+                        src={message.authorAvatarUrl}
+                        alt={message.authorName}
+                        className="size-8 shrink-0 rounded-full object-cover ring-2 ring-white shadow-xs"
+                      />
+                    ) : (
+                      <span
+                        className={
+                          'grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-bold shadow-xs ' +
+                          (isMine ? 'bg-[#1d4ed8] text-white' : 'bg-white text-[#0f172a] ring-1 ring-[#dce5f2]')
+                        }
+                      >
+                        {initials || 'U'}
+                      </span>
+                    )
+                  ) : (
+                    <span className="w-8 shrink-0" />
+                  )}
+
+                  <article
+                    className={
+                      'max-w-[82%] rounded-2xl px-4 py-2.5 shadow-xs ' +
+                      (isMine
+                        ? 'rounded-br-sm bg-gradient-to-br from-[#1d4ed8] to-[#2563eb] text-white'
+                        : 'rounded-bl-sm border border-[#e2e8f0] bg-white text-[#0f172a]')
+                    }
+                  >
+                    {!sameAuthorAsPrev && (
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                        <b className="text-xs font-bold">{isMine ? 'You' : message.authorName}</b>
+                        {roleLabel && (
+                          <span
+                            className={
+                              'rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ' +
+                              (isMine ? 'bg-white/20 text-sky-100' : 'bg-[#eff6ff] text-[#1d4ed8]')
+                            }
+                          >
+                            {roleLabel}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <p
+                      className={
+                        'whitespace-pre-wrap break-words text-[13px] leading-5 ' +
+                        (isMine ? 'text-white' : 'text-[#1e293b]')
+                      }
+                    >
+                      {message.body}
+                    </p>
+                    <time
+                      className={
+                        'mt-1 block text-right text-[10px] tabular-nums ' +
+                        (isMine ? 'text-sky-100/85' : 'text-muted')
+                      }
+                    >
+                      {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </time>
+                  </article>
+                </div>
+              </div>
+            )
+          })}
+          {!visibleMessages.length && !error && (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <span className="grid size-12 place-items-center rounded-2xl bg-[#eff6ff] text-[#2563eb] ring-1 ring-[#bfdbfe]">
+                <MessageCircle className="size-5" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-[#0f172a]">
+                {searchQuery ? 'No matching messages' : 'No messages yet'}
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                {searchQuery
+                  ? 'Try a different keyword or clear the search.'
+                  : 'Start the conversation with your project team.'}
+              </p>
+            </div>
+          )}
+          {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
         </div>
-        <p className="mt-1.5 px-1 text-[10px] text-muted">Enter to send · Shift+Enter for new line</p>
-      </form>
-    </section>
+
+        <form
+          onSubmit={(event) => void submit(event)}
+          className="shrink-0 border-t border-[#dce5f2] bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        >
+          <label className="sr-only" htmlFor="project-discussion-message">Message</label>
+          <div className="flex items-end gap-2 rounded-2xl border border-[#cbd5e1] bg-[#f8fafc] p-2 transition focus-within:border-[#2563eb] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#3b82f6]/15">
+            <textarea
+              id="project-discussion-message"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  if (!busy && body.trim()) {
+                    event.currentTarget.form?.requestSubmit()
+                  }
+                }
+              }}
+              maxLength={4000}
+              rows={2}
+              placeholder="Write a message to the project team…"
+              className="max-h-28 min-h-[42px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[13px] text-[#0f172a] outline-none placeholder:text-muted"
+            />
+            <button
+              type="submit"
+              disabled={busy || !body.trim()}
+              aria-label="Send message"
+              className="sr-btn-primary inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold disabled:opacity-45"
+            >
+              <Send className="size-3.5" />
+              <span>Send</span>
+            </button>
+          </div>
+          <p className="mt-1.5 px-1 text-[11px] text-muted">Enter to send · Shift+Enter for new line</p>
+        </form>
+      </motion.aside>
+    </div>
   )
 }
