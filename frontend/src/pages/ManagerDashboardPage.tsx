@@ -78,16 +78,16 @@ type DirectReport = {
   productivity: TaskMetrics
 }
 
-const menu: { name: View; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Overview', label: 'Team Overview', shortLabel: 'Overview', icon: LayoutDashboard },
-  { name: 'My team', label: 'Direct Reports', shortLabel: 'Team', icon: Users },
-  { name: 'Projects', label: 'Assigned Projects', shortLabel: 'Projects', icon: BriefcaseBusiness },
-  { name: 'Tasks', label: 'Execution Board', shortLabel: 'Board', icon: ClipboardList },
-  { name: 'Review queue', label: 'Approval Queue', shortLabel: 'Approvals', icon: Check },
-  { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', icon: GraduationCap },
-  { name: 'Reports', label: 'Performance Reports', shortLabel: 'Reports', icon: FileBarChart2 },
-  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', icon: Activity },
-  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', icon: UserRound },
+const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
+  { name: 'Overview', label: 'Team Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { name: 'My team', label: 'Direct Reports', shortLabel: 'Team', group: 'Workspace', icon: Users },
+  { name: 'Projects', label: 'Assigned Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
+  { name: 'Tasks', label: 'Execution Board', shortLabel: 'Board', group: 'Workspace', icon: ClipboardList },
+  { name: 'Review queue', label: 'Approval Queue', shortLabel: 'Approvals', group: 'Operations', icon: Check },
+  { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
+  { name: 'Reports', label: 'Performance Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
+  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
+  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
 const primaryMobileTabs: View[] = ['Overview', 'Tasks', 'Review queue', 'Course requests']
@@ -102,6 +102,7 @@ export default function ManagerDashboardPage() {
   const [activity, setActivity] = useState<ActivityItem[]>([])
   const [metrics, setMetrics] = useState<TaskMetrics | null>(null)
   const [search, setSearch] = useState('')
+  const [taskFocus, setTaskFocus] = useState<'all' | 'open' | 'high_priority'>('all')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<'task' | null>(null)
@@ -389,7 +390,10 @@ export default function ManagerDashboardPage() {
             tasks={tasks}
             projectName={projectName}
             memberName={memberName}
-            go={setView}
+            go={(next, focus = 'all') => {
+              setTaskFocus(focus)
+              setView(next)
+            }}
             review={decide}
             onOpenDialog={setDialog}
           />
@@ -409,6 +413,8 @@ export default function ManagerDashboardPage() {
         {view === 'Tasks' && (
           <TaskBoard
             tasks={tasks}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
             projectName={projectName}
             memberName={memberName}
             create={() => setDialog('task')}
@@ -567,7 +573,7 @@ function Overview({
   tasks: TaskRecord[]
   projectName: (id: string) => string
   memberName: (id?: string) => string
-  go: (view: View) => void
+  go: (view: View, focus?: 'all' | 'open' | 'high_priority') => void
   review: (id: string, approve: boolean) => void
   onOpenDialog: (kind: 'task') => void
 }) {
@@ -615,6 +621,8 @@ function Overview({
           icon={Users}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
+          onClick={() => go('My team')}
+          actionLabel="View team"
         />
         <CommandMetricCard
           label="Open tasks"
@@ -623,6 +631,8 @@ function Overview({
           icon={ClipboardList}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
+          onClick={() => go('Tasks', 'open')}
+          actionLabel="View open"
         />
         <CommandMetricCard
           label="Waiting for review"
@@ -631,6 +641,8 @@ function Overview({
           icon={Check}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
+          onClick={() => go('Review queue')}
+          actionLabel="Review now"
         />
         <CommandMetricCard
           label="High priority"
@@ -639,6 +651,8 @@ function Overview({
           icon={CircleAlert}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
+          onClick={() => go('Tasks', 'high_priority')}
+          actionLabel="View priority"
         />
       </div>
 
@@ -947,6 +961,8 @@ function Projects({
 
 function TaskBoard({
   tasks,
+  taskFocus,
+  setTaskFocus,
   projectName,
   memberName,
   create,
@@ -954,18 +970,53 @@ function TaskBoard({
   onMoveTask,
 }: {
   tasks: TaskRecord[]
+  taskFocus: 'all' | 'open' | 'high_priority'
+  setTaskFocus: (value: 'all' | 'open' | 'high_priority') => void
   projectName: (id: string) => string
   memberName: (id?: string) => string
   create: () => void
   onOpen: (task: TaskRecord) => void
   onMoveTask: (task: TaskRecord, target: KanbanLaneKey) => void
 }) {
+  const focusedTasks = useMemo(() => {
+    if (taskFocus === 'open') return tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled')
+    if (taskFocus === 'high_priority') {
+      return tasks.filter(
+        (t) =>
+          (t.priority === 'high' || t.priority === 'critical') &&
+          t.status !== 'completed' &&
+          t.status !== 'cancelled',
+      )
+    }
+    return tasks
+  }, [tasks, taskFocus])
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">
-          Drag and drop tasks between columns or open any card to manage subtasks, dependencies, and history.
-        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['all', 'All tasks'],
+              ['open', 'Open tasks'],
+              ['high_priority', 'High priority'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTaskFocus(key)}
+              className={
+                'rounded-full px-3 py-1.5 text-xs font-semibold transition ' +
+                (taskFocus === key
+                  ? 'bg-[#09152b] text-sky-200 shadow-xs'
+                  : 'border border-border bg-white text-muted hover:text-text')
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <button
           onClick={create}
           className="sr-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
@@ -975,7 +1026,7 @@ function TaskBoard({
         </button>
       </div>
       <KanbanBoard
-        tasks={tasks}
+        tasks={focusedTasks}
         projectName={projectName}
         assigneeName={memberName}
         canMoveTo={(task, target) => task.status !== target}
