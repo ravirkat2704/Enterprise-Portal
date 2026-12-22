@@ -211,6 +211,25 @@ export default function AdminDashboardPage() {
     }
   }, [access, loadOrganization, user?.organizationId])
 
+  useEffect(() => {
+    const openRelatedItem = (event: Event) => {
+      const item = (event as CustomEvent<{ entityType?: string; entityId?: string }>).detail
+      if (!item?.entityId) return
+      if (item.entityType === 'task') {
+        setSection('Tasks')
+        setSelectedTaskId(item.entityId)
+      } else if (item.entityType === 'project') {
+        const project = projects.find((candidate) => candidate.id === item.entityId)
+        if (project) {
+          setSection('Projects')
+          setDiscussionProject(project)
+        }
+      }
+    }
+    window.addEventListener('workspace:notification-open', openRelatedItem)
+    return () => window.removeEventListener('workspace:notification-open', openRelatedItem)
+  }, [projects])
+
   const deferredQuery = useDeferredValue(query)
 
   const filteredMembers = useMemo(
