@@ -12,7 +12,7 @@ import {
   FileBarChart2,
   GraduationCap,
   LayoutDashboard,
-  MessageCircle,
+  MessagesSquare,
   Paperclip,
   Search,
   UserRound,
@@ -491,9 +491,27 @@ export default function EmployeeDashboardPage() {
         <ProjectDiscussionPanel
           projectId={discussionProject.id}
           projectName={discussionProject.name}
+          projects={projects}
+          onSelectProject={(id) => {
+            const found = projects.find((p) => p.id === id)
+            if (found) setDiscussionProject(found)
+          }}
+          scopeNote="Your department & project team · Manager & Admin"
           currentUser={user}
           onClose={() => setDiscussionProject(null)}
         />
+      )}
+      {user?.organizationId && projects.length > 0 && !discussionProject && (
+        <button
+          type="button"
+          onClick={() => setDiscussionProject(projects[0]!)}
+          aria-label="Open live team chat"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#09152b] via-[#1d4ed8] to-[#2563eb] px-4 py-3 text-xs font-bold text-white shadow-[0_12px_30px_-6px_rgba(37,99,235,0.55)] ring-2 ring-white/80 transition hover:-translate-y-0.5 sm:bottom-6 sm:right-6"
+        >
+          <MessagesSquare className="size-4 text-sky-200" />
+          <span className="hidden sm:inline">Live Team Chat</span>
+          <span className="sm:hidden">Chat</span>
+        </button>
       )}
     </>
   )
@@ -1002,7 +1020,7 @@ function MyProjects({ projects, tasks, onDiscuss }: { projects: ProjectRecord[];
               onClick={() => onDiscuss(p)}
               className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff]/80 px-3.5 py-2.5 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
             >
-              <MessageCircle className="size-4" />
+              <MessagesSquare className="size-4" />
               Open Team Discussion
             </button>
           </CommandCard>

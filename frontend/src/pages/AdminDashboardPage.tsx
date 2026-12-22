@@ -13,7 +13,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Mail,
-  MessageCircle,
+  MessagesSquare,
   Network,
   Paperclip,
   Plus,
@@ -1327,7 +1327,7 @@ function Projects({
                 onClick={() => onOpenDiscussion(p)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
               >
-                <MessageCircle className="size-3" /> Discuss
+                <MessagesSquare className="size-3" /> Discuss
               </button>
             </div>
           </div>
@@ -1383,7 +1383,7 @@ function Projects({
                     onClick={() => onOpenDiscussion(p)}
                     className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1.5 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
                   >
-                    <MessageCircle className="size-3" /> Discuss
+                    <MessagesSquare className="size-3" /> Discuss
                   </button>
                 </td>
               </tr>

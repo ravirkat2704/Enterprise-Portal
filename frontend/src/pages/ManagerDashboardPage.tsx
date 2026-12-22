@@ -11,7 +11,7 @@ import {
   Clock,
   FileBarChart2,
   LayoutDashboard,
-  MessageCircle,
+  MessagesSquare,
   GraduationCap,
   Paperclip,
   Plus,
@@ -918,48 +918,61 @@ function Projects({
   onOpenDiscussion?: (project: ProjectRecord) => void
 }) {
   return (
-    <CommandCard title="Assigned Projects" subtitle="Projects assigned to you" padded>
-      <div className="divide-y divide-border">
-        {projects.map((p) => {
-          const related = tasks.filter((t) => t.projectId === p.id && t.status !== 'cancelled')
-          const done = related.filter((t) => t.status === 'completed').length
-          const progress = related.length ? Math.round((done / related.length) * 100) : 0
-          return (
-            <div key={p.id} className="py-4 first:pt-0 last:pb-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <b className="flex-1 text-xs text-text">{p.name}</b>
-                <small className="text-[11px] text-muted">{related.length} tasks</small>
-                {onOpenDocuments && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenDocuments(p)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[10px] font-semibold text-primary hover:bg-primary-soft"
-                  >
-                    <Paperclip className="size-3" /> Documents
-                  </button>
-                )}
-                {onOpenDiscussion && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenDiscussion(p)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
-                  >
-                    <MessageCircle className="size-3" /> Discuss
-                  </button>
-                )}
-              </div>
-              <div className="mt-2.5 flex items-center gap-3">
-                <div className="flex-1">
-                  <CommandProgressBar percent={progress} heightClass="h-1.5" />
-                </div>
-                <small className="text-[11px] font-semibold text-text">{progress}% complete</small>
-              </div>
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {projects.map((p) => {
+        const related = tasks.filter((t) => t.projectId === p.id && t.status !== 'cancelled')
+        const done = related.filter((t) => t.status === 'completed').length
+        const open = related.length - done
+        const progress = related.length ? Math.round((done / related.length) * 100) : 0
+        return (
+          <CommandCard key={p.id} title={p.name} subtitle="Assigned project workspace" padded>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-muted">Project completion</span>
+              <b className="font-bold text-[#1d4ed8] tabular-nums">{progress}%</b>
             </div>
-          )
-        })}
-        {projects.length === 0 && <CommandEmptyBlock text="No projects assigned yet." />}
-      </div>
-    </CommandCard>
+            <div className="mt-2.5">
+              <CommandProgressBar percent={progress} heightClass="h-2" />
+            </div>
+            <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="rounded-full bg-[#eff6ff] px-2.5 py-0.5 font-semibold text-[#1d4ed8] tabular-nums">
+                {related.length} tasks
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700 tabular-nums">
+                {open} open
+              </span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 tabular-nums">
+                {done} done
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {onOpenDocuments && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDocuments(p)}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-white px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary-soft"
+                >
+                  <Paperclip className="size-3.5" /> Documents
+                </button>
+              )}
+              {onOpenDiscussion && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDiscussion(p)}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#bfdbfe] bg-[#eff6ff]/80 px-3 py-2 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+                >
+                  <MessagesSquare className="size-3.5" /> Discuss
+                </button>
+              )}
+            </div>
+          </CommandCard>
+        )
+      })}
+      {projects.length === 0 && (
+        <CommandCard title="Assigned Projects" subtitle="Projects" padded>
+          <CommandEmptyBlock text="No projects assigned yet." />
+        </CommandCard>
+      )}
+    </div>
   )
 }
 

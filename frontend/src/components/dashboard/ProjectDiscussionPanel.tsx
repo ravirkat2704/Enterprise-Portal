@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
-import { MessageCircle, Search, Send, X } from 'lucide-react'
+import { MessagesSquare, Search, Send, X } from 'lucide-react'
 import { subscribeToProjectRoom, subscribeToRealtime } from '../../lib/realtime'
 import { isSafeAvatarUrl } from '../../lib/utils'
 import type { AuthUser } from '../../types/auth'
@@ -10,11 +10,17 @@ import { workspaceService, type ProjectDiscussionMessage } from '../../services/
 export function ProjectDiscussionPanel({
   projectId,
   projectName,
+  projects,
+  onSelectProject,
+  scopeNote,
   currentUser,
   onClose,
 }: {
   projectId: string
   projectName: string
+  projects?: Array<{ id: string; name: string }>
+  onSelectProject?: (projectId: string) => void
+  scopeNote?: string
   currentUser?: AuthUser | null
   onClose: () => void
 }) {
@@ -156,31 +162,40 @@ export function ProjectDiscussionPanel({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/35 backdrop-blur-[2px]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
+    <motion.aside
+      initial={{ opacity: 0, y: 16, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.18, ease: 'easeOut' }}
+      role="dialog"
+      aria-label={`Project discussion for ${projectName}`}
+      className="fixed inset-x-2 bottom-2 z-50 flex h-[min(78svh,540px)] flex-col overflow-hidden rounded-2xl border border-[#cbd5e1]/80 bg-white shadow-[0_24px_60px_-15px_rgba(9,21,43,0.32)] sm:inset-x-auto sm:right-6 sm:bottom-4 sm:h-[min(72vh,520px)] sm:w-[min(420px,calc(100vw-3rem))]"
     >
-      <motion.aside
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Project discussion for ${projectName}`}
-        className="flex h-full w-full flex-col bg-white shadow-[-20px_0_60px_-15px_rgba(9,21,43,0.3)] sm:max-w-[520px]"
-      >
-        <header className="shrink-0 border-b border-white/10 bg-gradient-to-r from-[#09152b] via-[#122d61] to-[#1d4ed8] px-5 py-4 text-white">
+      <header className="shrink-0 border-b border-white/10 bg-gradient-to-r from-[#09152b] via-[#122d61] to-[#1d4ed8] px-4 py-3 text-white">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/12 ring-1 ring-white/20">
-                <MessageCircle className="size-4.5 text-sky-200" />
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#2563eb] to-[#38bdf8] text-white shadow-[0_6px_16px_rgba(37,99,235,0.45)] ring-1 ring-white/25">
+                <MessagesSquare className="size-4.5" />
               </span>
               <div className="min-w-0">
-                <h2 className="truncate text-sm font-bold tracking-tight">{projectName}</h2>
-                <p className="mt-0.5 truncate text-xs text-sky-100/80">
-                  Team Discussion · {messages.length} {messages.length === 1 ? 'message' : 'messages'}
+                {projects && projects.length > 1 && onSelectProject ? (
+                  <select
+                    aria-label="Select project chat"
+                    value={projectId}
+                    onChange={(event) => onSelectProject(event.target.value)}
+                    className="max-w-full truncate rounded-lg border border-white/20 bg-white/10 px-2 py-0.5 text-xs font-bold text-white outline-none"
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id} className="text-[#0f172a]">
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <h2 className="truncate text-sm font-bold tracking-tight">{projectName}</h2>
+                )}
+                <p className="mt-0.5 truncate text-[11px] text-sky-100/85">
+                  {scopeNote ? `${scopeNote} · ` : 'Team Discussion · '}
+                  {messages.length} {messages.length === 1 ? 'message' : 'messages'}
                 </p>
               </div>
             </div>
@@ -350,7 +365,7 @@ export function ProjectDiscussionPanel({
           {!visibleMessages.length && !error && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <span className="grid size-12 place-items-center rounded-2xl bg-[#eff6ff] text-[#2563eb] ring-1 ring-[#bfdbfe]">
-                <MessageCircle className="size-5" />
+                <MessagesSquare className="size-5" />
               </span>
               <p className="mt-3 text-sm font-semibold text-[#0f172a]">
                 {searchQuery ? 'No matching messages' : 'No messages yet'}
@@ -398,9 +413,8 @@ export function ProjectDiscussionPanel({
               <span>Send</span>
             </button>
           </div>
-          <p className="mt-1.5 px-1 text-[11px] text-muted">Enter to send · Shift+Enter for new line</p>
+          <p className="mt-1.5 px-1 text-[10px] text-muted">Enter to send · Shift+Enter for new line</p>
         </form>
       </motion.aside>
-    </div>
   )
 }
