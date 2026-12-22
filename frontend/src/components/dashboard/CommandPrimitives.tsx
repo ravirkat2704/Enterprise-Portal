@@ -2,6 +2,7 @@ import { startTransition, useEffect, useRef, useState, type CSSProperties, type 
 import { motion } from 'motion/react'
 import { isSafeAvatarUrl } from '../../lib/utils'
 import {
+  ArrowRight,
   Bell,
   Check,
   Clock,
@@ -28,6 +29,7 @@ export type CommandNavItem<T extends string> = {
   name: T
   label?: string
   shortLabel?: string
+  group?: string
   icon: LucideIcon
   badge?: number
 }
@@ -305,6 +307,7 @@ export function CommandShell<T extends string>({
 
   function selectTab(next: T) {
     setDrawerOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
     startTransition(() => {
       onSelectSection(next)
     })
@@ -355,35 +358,43 @@ export function CommandShell<T extends string>({
       )}
 
       <nav aria-label={navLabel} className="sr-scroll mt-4 min-h-0 flex-1 space-y-1 overflow-y-auto px-0.5">
-        {navItems.map(({ name, label, icon: Icon, badge }) => {
+        {navItems.map(({ name, label, group, icon: Icon, badge }, index) => {
+          const prevGroup = index > 0 ? navItems[index - 1]?.group : undefined
+          const showGroupHeader = !isCollapsed && Boolean(group) && group !== prevGroup
           const active = activeSection === name
           const displayLabel = label ?? name
           return (
-            <button
-              key={name}
-              title={isCollapsed ? displayLabel : undefined}
-              onClick={() => selectTab(name)}
-              className={
-                'group flex min-h-[40px] w-full items-center rounded-xl text-left text-[13px] transition-all ' +
-                (isCollapsed ? 'justify-center px-0 py-2 ' : 'gap-2.5 px-3 py-2 ') +
-                (active
-                  ? 'bg-gradient-to-r from-[#2563eb] to-[#3b82f6] font-bold text-white shadow-[0_6px_20px_-4px_rgba(37,99,235,0.48)]'
-                  : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white')
-              }
-            >
-              <Icon className={'size-4 shrink-0 ' + (active ? 'text-white' : 'text-[#93c5fd] group-hover:text-white')} />
-              {!isCollapsed && <span className="truncate">{displayLabel}</span>}
-              {!isCollapsed && typeof badge === 'number' && badge > 0 && (
-                <span
-                  className={
-                    'ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ' +
-                    (active ? 'bg-[#09152b] text-sky-200' : 'bg-[#60a5fa]/25 text-sky-100')
-                  }
-                >
-                  {badge}
-                </span>
+            <div key={name}>
+              {showGroupHeader && (
+                <p className="px-3 pb-1 pt-3 text-[10px] font-bold uppercase tracking-wider text-sky-300/65">
+                  {group}
+                </p>
               )}
-            </button>
+              <button
+                title={isCollapsed ? displayLabel : undefined}
+                onClick={() => selectTab(name)}
+                className={
+                  'group flex min-h-[40px] w-full items-center rounded-xl text-left text-[13px] transition-all ' +
+                  (isCollapsed ? 'justify-center px-0 py-2 ' : 'gap-2.5 px-3 py-2 ') +
+                  (active
+                    ? 'bg-gradient-to-r from-[#2563eb] to-[#3b82f6] font-bold text-white shadow-[0_6px_20px_-4px_rgba(37,99,235,0.48)]'
+                    : 'font-medium text-slate-200 hover:bg-white/10 hover:text-white')
+                }
+              >
+                <Icon className={'size-4 shrink-0 ' + (active ? 'text-white' : 'text-[#93c5fd] group-hover:text-white')} />
+                {!isCollapsed && <span className="truncate">{displayLabel}</span>}
+                {!isCollapsed && typeof badge === 'number' && badge > 0 && (
+                  <span
+                    className={
+                      'ml-auto rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ' +
+                      (active ? 'bg-[#09152b] text-sky-200' : 'bg-[#60a5fa]/25 text-sky-100')
+                    }
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            </div>
           )
         })}
       </nav>
@@ -809,6 +820,8 @@ export function CommandMetricCard({
   progressPercent,
   changeLabel,
   sparkline,
+  onClick,
+  actionLabel = 'Open',
 }: {
   label: string
   value: string | number
@@ -819,6 +832,8 @@ export function CommandMetricCard({
   progressPercent?: number
   changeLabel?: string
   sparkline?: number[]
+  onClick?: () => void
+  actionLabel?: string
 }) {
   const hasRealProgress = typeof progressPercent === 'number' && Number.isFinite(progressPercent)
   const clamped = hasRealProgress ? Math.max(0, Math.min(100, progressPercent)) : 0
@@ -838,7 +853,23 @@ export function CommandMetricCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.24, ease: 'easeOut' }}
       whileHover={{ y: -3 }}
-      className="sr-card group flex flex-col justify-between overflow-hidden rounded-2xl transition hover:border-[#93c5fd] hover:shadow-[0_14px_32px_-8px_rgba(37,99,235,0.16)]"
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onClick()
+              }
+            }
+          : undefined
+      }
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      className={
+        'sr-card group flex flex-col justify-between overflow-hidden rounded-2xl transition hover:border-[#93c5fd] hover:shadow-[0_14px_32px_-8px_rgba(37,99,235,0.16)] ' +
+        (onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]' : '')
+      }
     >
       <div className="h-1 w-full bg-gradient-to-r from-[#09152b] via-[#1d4ed8] to-[#38bdf8] opacity-85 transition-opacity group-hover:opacity-100" />
       <div className="flex flex-1 flex-col justify-between p-5">
@@ -886,10 +917,17 @@ export function CommandMetricCard({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 pt-0.5">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[10px] font-semibold text-[#1d4ed8]">
-                <span className="size-1.5 rounded-full bg-[#2563eb]" />
-                Live
-              </span>
+              {onClick ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2.5 py-0.5 text-[10px] font-bold text-[#1d4ed8] transition group-hover:bg-[#dbeafe]">
+                  {actionLabel}
+                  <ArrowRight className="size-3 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#eff6ff] px-2 py-0.5 text-[10px] font-semibold text-[#1d4ed8]">
+                  <span className="size-1.5 rounded-full bg-[#2563eb]" />
+                  Live
+                </span>
+              )}
               <KpiSparkline color="#2563eb" values={sparkline ?? defaultSpark} />
             </div>
           )}

@@ -80,17 +80,17 @@ type AdminSection =
   | 'Organization Settings'
   | 'Activity'
 
-const adminNav: { name: AdminSection; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', icon: LayoutDashboard },
-  { name: 'People', label: 'Workforce Directory', shortLabel: 'Workforce', icon: Users },
-  { name: 'Departments & Teams', label: 'Departments & Teams', shortLabel: 'Teams', icon: Network },
-  { name: 'Projects', label: 'Project Portfolio', shortLabel: 'Projects', icon: BriefcaseBusiness },
-  { name: 'Tasks', label: 'Task Management', shortLabel: 'Tasks', icon: ClipboardList },
-  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', icon: Mail },
-  { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', icon: GraduationCap },
-  { name: 'Reports', label: 'Analytics & Reports', shortLabel: 'Reports', icon: FileBarChart2 },
-  { name: 'Organization Settings', label: 'Organization Profile', shortLabel: 'Settings', icon: Settings2 },
-  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', icon: ClipboardList },
+const adminNav: { name: AdminSection; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
+  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { name: 'Projects', label: 'Project Portfolio', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
+  { name: 'Tasks', label: 'Task Management', shortLabel: 'Tasks', group: 'Workspace', icon: ClipboardList },
+  { name: 'People', label: 'Workforce Directory', shortLabel: 'Workforce', group: 'People & Access', icon: Users },
+  { name: 'Departments & Teams', label: 'Departments & Teams', shortLabel: 'Teams', group: 'People & Access', icon: Network },
+  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', group: 'People & Access', icon: Mail },
+  { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', group: 'People & Access', icon: GraduationCap },
+  { name: 'Reports', label: 'Analytics & Reports', shortLabel: 'Reports', group: 'Insights & Settings', icon: FileBarChart2 },
+  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Settings', icon: ClipboardList },
+  { name: 'Organization Settings', label: 'Organization Profile', shortLabel: 'Settings', group: 'Insights & Settings', icon: Settings2 },
 ]
 
 const primaryMobileTabs: AdminSection[] = ['Overview', 'People', 'Tasks', 'Course requests']
@@ -615,6 +615,10 @@ export default function AdminDashboardPage() {
             taskMetrics={taskMetrics}
             invitations={invitations}
             go={setSection}
+            onFilterManagers={() => {
+              setRoleFilter('manager')
+              setSection('People')
+            }}
             onOpenDialog={setDialog}
           />
         )}
@@ -768,6 +772,7 @@ function AdminOverview({
   taskMetrics,
   invitations,
   go,
+  onFilterManagers,
   onOpenDialog,
 }: {
   orgName: string
@@ -778,6 +783,7 @@ function AdminOverview({
   taskMetrics: TaskMetrics | null
   invitations: OrgInvitation[]
   go: (section: AdminSection) => void
+  onFilterManagers: () => void
   onOpenDialog: (kind: 'invite' | 'department' | 'team' | 'project') => void
 }) {
   const managerCount = members.filter((m) => m.role === 'manager').length
@@ -830,6 +836,8 @@ function AdminOverview({
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
           progressPercent={members.length ? Math.round((members.filter((m) => m.status === 'active').length / members.length) * 100) : undefined}
+          onClick={() => go('People')}
+          actionLabel="View workforce"
         />
         <CommandMetricCard
           label="Managers"
@@ -838,6 +846,8 @@ function AdminOverview({
           icon={ShieldCheck}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
+          onClick={onFilterManagers}
+          actionLabel="View managers"
         />
         <CommandMetricCard
           label="Active projects"
@@ -846,6 +856,8 @@ function AdminOverview({
           icon={BriefcaseBusiness}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
+          onClick={() => go('Projects')}
+          actionLabel="View projects"
         />
         <CommandMetricCard
           label="Open tasks"
@@ -854,6 +866,8 @@ function AdminOverview({
           icon={CalendarClock}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
+          onClick={() => go('Tasks')}
+          actionLabel="Open board"
         />
       </div>
 

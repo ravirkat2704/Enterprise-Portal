@@ -76,17 +76,17 @@ type Section =
   | 'Reports'
   | 'Platform Settings'
 
-const navigation: { name: Section; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', icon: LayoutDashboard },
-  { name: 'Organizations', label: 'Organizations', shortLabel: 'Orgs', icon: Building2 },
-  { name: 'People & Access', label: 'Access & Directory', shortLabel: 'Access', icon: Users },
-  { name: 'Projects & Tasks', label: 'Projects & Tasks', shortLabel: 'Work', icon: BriefcaseBusiness },
-  { name: 'Hierarchy', label: 'Tenant Structure', shortLabel: 'Structure', icon: Network },
-  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', icon: Mail },
-  { name: 'Courses & Requests', label: 'Courses & Requests', shortLabel: 'Courses', icon: GraduationCap },
-  { name: 'Audit Log', label: 'Audit Trail', shortLabel: 'Audit', icon: ClipboardList },
-  { name: 'Reports', label: 'Executive Reports', shortLabel: 'Reports', icon: FileBarChart2 },
-  { name: 'Platform Settings', label: 'Platform Governance', shortLabel: 'Settings', icon: Settings2 },
+const navigation: { name: Section; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
+  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', group: 'Platform', icon: LayoutDashboard },
+  { name: 'Organizations', label: 'Organizations', shortLabel: 'Orgs', group: 'Platform', icon: Building2 },
+  { name: 'People & Access', label: 'Access & Directory', shortLabel: 'Access', group: 'Platform', icon: Users },
+  { name: 'Projects & Tasks', label: 'Projects & Tasks', shortLabel: 'Work', group: 'Operations', icon: BriefcaseBusiness },
+  { name: 'Hierarchy', label: 'Tenant Structure', shortLabel: 'Structure', group: 'Operations', icon: Network },
+  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', group: 'Operations', icon: Mail },
+  { name: 'Courses & Requests', label: 'Courses & Requests', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
+  { name: 'Audit Log', label: 'Audit Trail', shortLabel: 'Audit', group: 'Governance', icon: ClipboardList },
+  { name: 'Reports', label: 'Executive Reports', shortLabel: 'Reports', group: 'Governance', icon: FileBarChart2 },
+  { name: 'Platform Settings', label: 'Platform Governance', shortLabel: 'Settings', group: 'Governance', icon: Settings2 },
 ]
 
 const primaryMobileTabs: Section[] = ['Overview', 'Organizations', 'Courses & Requests', 'Audit Log']
@@ -911,6 +911,8 @@ function OverviewView({
           icon={Building2}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
+          onClick={() => go('Organizations')}
+          actionLabel="View orgs"
         />
         <CommandMetricCard
           label="Total People"
@@ -919,6 +921,8 @@ function OverviewView({
           icon={Users}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
+          onClick={() => go('People & Access')}
+          actionLabel="View directory"
         />
         <CommandMetricCard
           label="Active Accounts"
@@ -928,6 +932,8 @@ function OverviewView({
           accentClass="bg-[#e6f1eb] text-[#24593d] ring-emerald-400/30"
           barClass="bg-emerald-600"
           progressPercent={overview?.people ? Math.round(((overview.activeAccounts ?? 0) / overview.people) * 100) : undefined}
+          onClick={() => go('People & Access')}
+          actionLabel="View accounts"
         />
         <CommandMetricCard
           label="Access Reviews"
@@ -936,6 +942,8 @@ function OverviewView({
           icon={Activity}
           accentClass="bg-[#f5eaea] text-[#7a2e2e] ring-rose-400/30"
           barClass="bg-rose-500"
+          onClick={() => go('People & Access')}
+          actionLabel="Review access"
         />
       </div>
 
