@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   X,
