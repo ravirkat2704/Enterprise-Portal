@@ -6,13 +6,16 @@ import {
   ExternalHyperlink,
   Footer,
   Header,
+  ImageRun,
   Packer,
+  PageOrientation,
   Paragraph,
   ShadingType,
   Table,
   TableCell,
   TableRow,
   TextRun,
+  VerticalAlign,
   WidthType,
 } from 'docx'
 import ExcelJS from 'exceljs'
@@ -27,6 +30,7 @@ import { ProjectModel } from '../models/Project.js'
 import { TaskModel } from '../models/Task.js'
 import { UserModel } from '../models/User.js'
 import type { AuthContext } from '../types/express.js'
+import { getEnterpriseLogoPng } from '../utils/brandLogoPng.js'
 import { constantTimeStringEqual, generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
 import { AppError } from '../utils/errors.js'
 import { readPrivateObject, storePrivateObject } from './privateStorageService.js'
@@ -392,6 +396,9 @@ async function gatherReportData(
 async function renderReportBuffer(data: ReportTableData, format: ExportFormat): Promise<Buffer> {
   if (format === 'CSV') {
     const lines = [
+      'Enterprise — Project & Team Management Platform',
+      'Plan | Assign | Collaborate | Deliver',
+      '',
       ...(data.summary?.length
         ? ['Performance metrics', ...data.summary.map((item) => `${escapeCsvField(item.label)},${escapeCsvField(item.value)}`), '']
         : []),
@@ -403,6 +410,10 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
 
   if (format === 'TXT') {
     const lines = [
+      '====================================================================================================',
+      'ENTERPRISE — Project & Team Management Platform',
+      'Plan  |  Assign  |  Collaborate  |  Deliver',
+      '====================================================================================================',
       data.title,
       `Generated: ${new Date().toISOString()}`,
       ...(data.summary?.length ? ['', 'Performance metrics', ...data.summary.map((item) => `${item.label}: ${item.value}`)] : []),
@@ -410,6 +421,9 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
       data.headers.join(' | '),
       '-'.repeat(100),
       ...data.rows.map((r) => r.map((cell) => cellText(cell)).join(' | ')),
+      '',
+      '----------------------------------------------------------------------------------------------------',
+      'Enterprise Project & Team Management Platform  ·  support@enterprise-ptm.com  ·  www.enterprise-ptm.com',
     ]
     return Buffer.from(lines.join('\n'), 'utf8')
   }
@@ -417,8 +431,30 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
   if (format === 'Excel') {
     const workbook = new ExcelJS.Workbook()
     const sheet = workbook.addWorksheet('Report')
+    const logoPng = getEnterpriseLogoPng()
+    const logoId = workbook.addImage({
+      buffer: logoPng as unknown as ExcelJS.Buffer,
+      extension: 'png',
+    })
+
+    const brandRow1 = sheet.addRow(['', 'Enterprise — Project & Team Management Platform'])
+    brandRow1.height = 24
+    brandRow1.getCell(2).font = { bold: true, size: 14, color: { argb: 'FF09152B' } }
+    brandRow1.getCell(2).alignment = { vertical: 'middle' }
+
+    const brandRow2 = sheet.addRow(['', 'Plan  |  Assign  |  Collaborate  |  Deliver'])
+    brandRow2.height = 18
+    brandRow2.getCell(2).font = { bold: true, size: 10, color: { argb: 'FF4F46E5' } }
+    brandRow2.getCell(2).alignment = { vertical: 'middle' }
+
+    sheet.addImage(logoId, {
+      tl: { col: 0.15, row: 0.1 },
+      ext: { width: 40, height: 40 },
+    })
+
+    sheet.addRow([])
     const titleRow = sheet.addRow([data.title])
-    titleRow.font = { bold: true, size: 14, color: { argb: 'FF09152B' } }
+    titleRow.font = { bold: true, size: 13, color: { argb: 'FF09152B' } }
     sheet.addRow([`Generated: ${new Date().toISOString()}`])
     if (data.summary?.length) {
       sheet.addRow([])
@@ -452,6 +488,12 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
       })
     }
 
+    sheet.addRow([])
+    const footerRow = sheet.addRow([
+      'Enterprise Project & Team Management Platform  ·  support@enterprise-ptm.com  ·  www.enterprise-ptm.com',
+    ])
+    footerRow.font = { italic: true, size: 9, color: { argb: 'FF64748B' } }
+
     sheet.columns.forEach((col, idx) => {
       col.width = idx === 0 ? 28 : idx >= data.headers.length - 3 ? 36 : 18
     })
@@ -460,6 +502,10 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
   }
 
   if (format === 'Word') {
+    const logoPng = getEnterpriseLogoPng()
+    const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }
+    const noCellBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder }
+
     const tableRows = [
       new TableRow({
         tableHeader: true,
@@ -467,7 +513,11 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
           (h) =>
             new TableCell({
               shading: { type: ShadingType.CLEAR, color: 'auto', fill: '1D4ED8' },
-              children: [new Paragraph({ children: [new TextRun({ text: h, bold: true, color: 'FFFFFF', size: 18 })] })],
+              children: [
+                new Paragraph({
+                  children: [new TextRun({ text: h, bold: true, color: 'FFFFFF', size: 18, font: 'Calibri' })],
+                }),
+              ],
             }),
         ),
       }),
@@ -489,7 +539,8 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
                                 text: l.label,
                                 color: '2563EB',
                                 underline: {},
-                                size: 18,
+                                size: 17,
+                                font: 'Calibri',
                               }),
                             ],
                           }),
@@ -499,7 +550,11 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
                 })
               }
               return new TableCell({
-                children: [new Paragraph({ children: [new TextRun({ text: cellText(cell), size: 18 })] })],
+                children: [
+                  new Paragraph({
+                    children: [new TextRun({ text: cellText(cell), size: 17, font: 'Calibri', color: '0F172A' })],
+                  }),
+                ],
               })
             }),
           }),
@@ -508,17 +563,90 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
     const doc = new DocxDocument({
       sections: [
         {
+          properties: {
+            page: {
+              size: { orientation: PageOrientation.LANDSCAPE },
+              margin: { top: 720, bottom: 720, left: 720, right: 720 },
+            },
+          },
           headers: {
             default: new Header({
               children: [
-                new Paragraph({
-                  border: { bottom: { color: 'CBD5E1', space: 4, style: BorderStyle.SINGLE, size: 6 } },
-                  children: [
-                    new TextRun({ text: 'Enterprise', bold: true, size: 28, color: '09152B' }),
-                    new TextRun({ text: '  |  Project & Team Management Platform', size: 18, color: '475569' }),
-                    new TextRun({ text: '          Plan  |  Assign  |  Collaborate  |  Deliver', size: 16, color: '4F46E5' }),
+                new Table({
+                  width: { size: 100, type: WidthType.PERCENTAGE },
+                  borders: {
+                    top: noBorder,
+                    left: noBorder,
+                    right: noBorder,
+                    insideHorizontal: noBorder,
+                    insideVertical: noBorder,
+                    bottom: { style: BorderStyle.SINGLE, size: 8, color: 'CBD5E1' },
+                  },
+                  rows: [
+                    new TableRow({
+                      children: [
+                        new TableCell({
+                          width: { size: 8, type: WidthType.PERCENTAGE },
+                          verticalAlign: VerticalAlign.CENTER,
+                          borders: noCellBorders,
+                          children: [
+                            new Paragraph({
+                              children: [
+                                new ImageRun({
+                                  data: logoPng,
+                                  transformation: { width: 34, height: 34 },
+                                  type: 'png',
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        new TableCell({
+                          width: { size: 52, type: WidthType.PERCENTAGE },
+                          verticalAlign: VerticalAlign.CENTER,
+                          borders: noCellBorders,
+                          children: [
+                            new Paragraph({
+                              children: [
+                                new TextRun({ text: 'Enterprise', bold: true, size: 30, color: '09152B', font: 'Calibri' }),
+                              ],
+                            }),
+                            new Paragraph({
+                              children: [
+                                new TextRun({
+                                  text: 'Project & Team Management Platform',
+                                  size: 18,
+                                  color: '475569',
+                                  font: 'Calibri',
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        new TableCell({
+                          width: { size: 40, type: WidthType.PERCENTAGE },
+                          verticalAlign: VerticalAlign.CENTER,
+                          borders: noCellBorders,
+                          children: [
+                            new Paragraph({
+                              alignment: AlignmentType.RIGHT,
+                              children: [
+                                new TextRun({
+                                  text: 'Plan   |   Assign   |   Collaborate   |   Deliver',
+                                  bold: true,
+                                  size: 17,
+                                  color: '4F46E5',
+                                  font: 'Calibri',
+                                }),
+                              ],
+                            }),
+                          ],
+                        }),
+                      ],
+                    }),
                   ],
                 }),
+                new Paragraph({ text: '' }),
               ],
             }),
           },
@@ -527,12 +655,13 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
               children: [
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
-                  border: { top: { color: '4F46E5', space: 4, style: BorderStyle.SINGLE, size: 8 } },
+                  border: { top: { color: '4F46E5', space: 4, style: BorderStyle.SINGLE, size: 10 } },
                   children: [
                     new TextRun({
-                      text: 'Enterprise Project & Team Management Platform  ·  support@enterprise-ptm.com  ·  www.enterprise-ptm.com',
+                      text: 'Enterprise Project & Team Management Platform   ·   support@enterprise-ptm.com   ·   www.enterprise-ptm.com',
                       size: 16,
                       color: '475569',
+                      font: 'Calibri',
                     }),
                   ],
                 }),
@@ -540,10 +669,32 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
             }),
           },
           children: [
-            new Paragraph({ children: [new TextRun({ text: data.title, bold: true, size: 32, color: '09152B' })] }),
-            new Paragraph({ children: [new TextRun({ text: `Generated: ${new Date().toISOString()}`, size: 18, color: '475569' })] }),
+            new Paragraph({
+              children: [new TextRun({ text: data.title, bold: true, size: 30, color: '09152B', font: 'Calibri' })],
+            }),
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: `Generated: ${new Date().toISOString()}`,
+                  size: 18,
+                  color: '64748B',
+                  font: 'Calibri',
+                }),
+              ],
+            }),
             ...(data.summary ?? []).map(
-              (item) => new Paragraph({ children: [new TextRun({ text: `${item.label}: ${item.value}`, bold: true, size: 20, color: '1E293B' })] }),
+              (item) =>
+                new Paragraph({
+                  children: [
+                    new TextRun({
+                      text: `${item.label}: ${item.value}`,
+                      bold: true,
+                      size: 20,
+                      color: '1E293B',
+                      font: 'Calibri',
+                    }),
+                  ],
+                }),
             ),
             new Paragraph({ text: '' }),
             new Table({
