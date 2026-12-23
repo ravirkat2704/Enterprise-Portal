@@ -12,7 +12,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Settings2,
   RefreshCw,
   Settings2,
   ShieldAlert,
