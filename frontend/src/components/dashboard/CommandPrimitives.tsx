@@ -804,27 +804,73 @@ export function CommandShell<T extends string>({
                   onClick={() => setAccountMenuOpen(false)}
                   className="fixed inset-0 z-20 cursor-default"
                 />
-                <div className="sr-popover fixed right-3 top-[68px] z-30 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl p-3.5 sm:absolute sm:right-0 sm:top-11">
-                  <div className="border-b border-[#dfe4f5] pb-3">
-                    <p className="truncate text-xs font-bold text-[#0f172a]">
-                      {user?.fullName || fallbackUserLabel}
-                    </p>
-                    <p className="mt-0.5 truncate text-[11px] text-[#475569]">{user?.email}</p>
-                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#3b82f6] to-[#60a5fa] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      <ShieldCheck className="size-3" />
-                      {roleLabel}
-                    </span>
+                <div className="sr-popover fixed right-3 top-[68px] z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl p-4 sm:absolute sm:right-0 sm:top-11">
+                  <div className="flex items-center gap-3 border-b border-[#dfe4f5] pb-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false)
+                        if (user) setSelfPreviewOpen(true)
+                      }}
+                      title="Click to view enlarged photo & details"
+                      className="shrink-0 rounded-full transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
+                    >
+                      {isSafeAvatarUrl(user?.avatarUrl) ? (
+                        <img
+                          src={user?.avatarUrl}
+                          alt={user?.fullName || fallbackUserLabel}
+                          className="size-12 rounded-full object-cover ring-2 ring-[#3b82f6]/35 shadow-sm"
+                        />
+                      ) : (
+                        <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
+                      )}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-[#0f172a]">
+                        {user?.fullName || fallbackUserLabel}
+                      </p>
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#3b82f6] to-[#60a5fa] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                        <ShieldCheck className="size-3" />
+                        {roleLabel}
+                      </span>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      setAccountMenuOpen(false)
-                      onSignOut()
-                    }}
-                    className="mt-2 flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                  >
-                    <LogOut className="size-3.5" />
-                    Sign out
-                  </button>
+                  <div className="space-y-1.5 border-b border-[#dfe4f5] py-2.5 text-[11px] text-[#475569]">
+                    <p className="truncate">
+                      <span className="font-semibold text-[#0f172a]">Email:</span> {user?.email || 'Not provided'}
+                    </p>
+                    <p className="truncate">
+                      <span className="font-semibold text-[#0f172a]">Mobile:</span> {user?.phone || 'Not provided'}
+                    </p>
+                    <p className="truncate">
+                      <span className="font-semibold text-[#0f172a]">Designation:</span> {user?.designation || 'Not specified'}
+                    </p>
+                  </div>
+                  <div className="mt-2.5 space-y-1">
+                    {user && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false)
+                          setSelfPreviewOpen(true)
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#eff6ff]"
+                      >
+                        <AvatarBadge name={user.fullName || fallbackUserLabel} avatarUrl={user.avatarUrl} />
+                        Enlarge photo & details
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setAccountMenuOpen(false)
+                        onSignOut()
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                    >
+                      <LogOut className="size-3.5" />
+                      Sign out
+                    </button>
+                  </div>
                 </div>
               </>
             )}
