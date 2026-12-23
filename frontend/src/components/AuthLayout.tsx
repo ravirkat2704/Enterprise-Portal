@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Layers, ShieldCheck, Sparkles, Users } from 'lucide-react'
 import AuthLink from './AuthLink'
 import { DecorativeRibbons } from './DecorativeRibbons'
+import { EnterpriseLogoMark } from './EnterpriseLogo'
 import { cn } from '@/lib/utils'
 
 export const authInputClass =
@@ -222,16 +223,16 @@ export default function AuthLayout({ title, description, children, footer }: Aut
         </svg>
 
         {/* Top Brand Crest */}
-        <div className="gsap-hero-item relative z-10 flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-white/12 text-base font-extrabold text-sky-200 ring-1 ring-white/25 backdrop-blur-md">
-            E
+        <div className="gsap-hero-item relative z-10 flex items-center gap-3.5">
+          <span className="grid size-12 shrink-0 place-items-center rounded-2xl border border-white/20 bg-[#071124]/75 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.5)] backdrop-blur-md">
+            <EnterpriseLogoMark className="size-8" />
           </span>
-          <div>
-            <b className="font-calligraphy block text-xl font-semibold italic leading-none tracking-tight text-white">
+          <div className="border-l border-white/20 pl-3.5">
+            <b className="block text-xl font-extrabold leading-none tracking-tight text-white">
               Enterprise
             </b>
-            <small className="font-mono-meta text-[10px] uppercase tracking-widest text-sky-200/80">
-              Unified Platform
+            <small className="mt-1 block text-[11px] font-medium tracking-wide text-sky-200/85">
+              Project &amp; Team Management Platform
             </small>
           </div>
         </div>
@@ -260,19 +261,20 @@ export default function AuthLayout({ title, description, children, footer }: Aut
             Organize multi-tenant teams, ship projects on schedule, and collaborate in real time from one calm, unified hub.
           </p>
 
-          <div className="gsap-hero-item mt-8 grid grid-cols-3 gap-3">
+          <div className="gsap-hero-item mt-8 grid grid-cols-4 gap-2.5">
             {[
-              { icon: Layers, label: 'Multi-Org', sub: 'Isolated tenants' },
-              { icon: Users, label: 'Live Sync', sub: 'Instant updates' },
-              { icon: ShieldCheck, label: 'Role Access', sub: '4-tier RBAC' },
+              { icon: Layers, label: 'Projects', sub: 'Track progress' },
+              { icon: CheckCircle2, label: 'Tasks', sub: 'Kanban flow' },
+              { icon: Users, label: 'Teams', sub: 'Live sync' },
+              { icon: ShieldCheck, label: 'Reports', sub: 'PDF & Docs' },
             ].map(({ icon: PillIcon, label, sub }) => (
               <div
                 key={label}
-                className="gsap-float-pill rounded-2xl border border-white/15 bg-white/[0.08] p-3.5 backdrop-blur-md"
+                className="gsap-float-pill rounded-2xl border border-white/15 bg-white/[0.08] p-3 backdrop-blur-md"
               >
                 <PillIcon className="size-4 text-sky-300" />
                 <b className="mt-2 block text-xs font-bold text-white">{label}</b>
-                <small className="text-[11px] text-sky-100/75">{sub}</small>
+                <small className="text-[10px] text-sky-100/75">{sub}</small>
               </div>
             ))}
           </div>
@@ -289,17 +291,19 @@ export default function AuthLayout({ title, description, children, footer }: Aut
       <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-b from-[#eff6ff]/70 via-[#f8fafc] to-[#ffffff] px-4 py-6 sm:px-8 lg:px-10">
         <DecorativeRibbons variant="auth" />
 
-        {/* Mobile/Tablet Header with Full Platform Name */}
+        {/* Mobile/Tablet Header with Brand Logo */}
         <header className="relative z-10 mx-auto flex w-full max-w-md items-center justify-between lg:hidden">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#09152b] via-[#1d4ed8] to-[#0ea5e9] text-sm font-extrabold text-white shadow-md">
-              E
+            <span className="grid size-10 place-items-center rounded-xl border border-[#dce5f2] bg-[#09152b] shadow-md">
+              <EnterpriseLogoMark className="size-6.5" />
             </span>
             <div>
-              <span className="font-calligraphy block text-lg font-semibold italic leading-none text-[#0f172a]">
-                Enterprise Project
+              <span className="block text-base font-extrabold leading-none tracking-tight text-[#09152b]">
+                Enterprise
               </span>
-              <span className="text-[10px] font-medium text-[#475569]">&amp; Team Management Platform</span>
+              <span className="mt-0.5 block text-[10px] font-medium text-[#475569]">
+                Project &amp; Team Management Platform
+              </span>
             </div>
           </div>
         </header>

@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Settings2,
   RefreshCw,
   Settings2,
   ShieldAlert,
@@ -23,6 +24,7 @@ import { subscribeToRealtime } from '../../lib/realtime'
 import type { AuthUser } from '../../types/auth'
 import { workspaceService, type NotificationPreferences, type NotificationRecord } from '../../services/workspaceService'
 import { DecorativeRibbons } from '../DecorativeRibbons'
+import { EnterpriseLogoMark } from '../EnterpriseLogo'
 import { KpiSparkline } from './DashboardCharts'
 
 export type CommandNavItem<T extends string> = {
@@ -123,7 +125,6 @@ export function CommandDeniedScreen({
 export function CommandShell<T extends string>({
   brandTitle,
   brandSubtitle,
-  brandIcon: BrandIcon,
   scopeBadge,
   scopeHint,
   scopeMeta,
@@ -147,7 +148,7 @@ export function CommandShell<T extends string>({
 }: {
   brandTitle: string
   brandSubtitle: string
-  brandIcon: LucideIcon
+  brandIcon?: LucideIcon
   scopeBadge: string
   scopeHint: string
   scopeMeta?: string
@@ -204,14 +205,14 @@ export function CommandShell<T extends string>({
         .then((res) => {
           if (active) setNotifications(res.items ?? [])
         })
-        .catch(() => {})
+        .catch(() => { })
     }
     load(notificationFilter === 'unread')
     workspaceService.notificationPreferences()
       .then((result) => {
         if (active) setNotificationPreferences(result.preferences)
       })
-      .catch(() => {})
+      .catch(() => { })
     const unsubscribe = subscribeToRealtime({
       onNotification: () => {
         load(notificationFilter === 'unread')
@@ -228,7 +229,7 @@ export function CommandShell<T extends string>({
     workspaceService
       .notifications(unread)
       .then((res) => setNotifications(res.items ?? []))
-      .catch(() => {})
+      .catch(() => { })
   }
 
   const unreadCount = notifications.filter((n) => !n.readAt).length
@@ -278,13 +279,13 @@ export function CommandShell<T extends string>({
       ? ['review']
       : kind.includes('task')
         ? ['task']
-      : kind.includes('project')
-        ? ['project']
-        : kind.includes('course')
-          ? ['course']
-          : kind.includes('invitation') || kind.includes('member')
-            ? ['people', 'team', 'invitation']
-            : ['activity']
+        : kind.includes('project')
+          ? ['project']
+          : kind.includes('course')
+            ? ['course']
+            : kind.includes('invitation') || kind.includes('member')
+              ? ['people', 'team', 'invitation']
+              : ['activity']
     const destination = navItems.find((navItem) => {
       const searchable = `${String(navItem.name)} ${navItem.label ?? ''} ${navItem.shortLabel ?? ''}`.toLowerCase()
       return keywords.some((keyword) => searchable.includes(keyword))
@@ -389,8 +390,8 @@ export function CommandShell<T extends string>({
   const sidebarContent = (isCollapsed: boolean) => (
     <>
       <div className={'flex items-center ' + (isCollapsed ? 'flex-col gap-2.5' : 'gap-2.5 px-1')}>
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#2563eb] to-[#38bdf8] text-white shadow-[0_0_16px_rgba(37,99,235,0.4)]">
-          <BrandIcon className="size-4.5" />
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-[#071124]/90 shadow-[0_0_16px_rgba(37,99,235,0.35)]">
+          <EnterpriseLogoMark className="size-6.5" />
         </span>
         {!isCollapsed && (
           <div className="min-w-0 flex-1">
@@ -543,7 +544,7 @@ export function CommandShell<T extends string>({
             if (e.target === e.currentTarget) setDrawerOpen(false)
           }}
         >
-          <aside className="sr-rail flex h-full w-[268px] max-w-[85vw] flex-col overflow-hidden px-3 py-4">
+          <aside className="sr-rail flex h-full w-67 max-w-[85vw] flex-col overflow-hidden px-3 py-4">
             <div className="mb-2 flex shrink-0 items-center justify-between px-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300/80">Menu</span>
               <button
@@ -931,11 +932,11 @@ export function CommandMetricCard({
       onKeyDown={
         onClick
           ? (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                onClick()
-              }
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onClick()
             }
+          }
           : undefined
       }
       role={onClick ? 'button' : undefined}
