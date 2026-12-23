@@ -126,6 +126,7 @@ export async function sendSmtpMessage(
         filename: 'enterprise-platform-logo.png',
         content: getEnterpriseLogoPng(),
         contentType: 'image/png',
+        contentDisposition: 'inline',
         cid: BRAND_LOGO_CID,
       },
     ],
@@ -182,16 +183,10 @@ function buildBrandedEmailHtml(content: string): string {
       <tr><td align="center">
         <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #dbe4f0;border-radius:16px;overflow:hidden">
           <tr>
-            <td style="background:#09152b;padding:20px 24px">
-              <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-                <td style="padding-right:14px;vertical-align:middle">
-                  <img src="cid:${BRAND_LOGO_CID}" width="48" height="48" alt="Enterprise Project logo" style="display:block;width:48px;height:48px;border:0">
-                </td>
-                <td style="vertical-align:middle">
-                  <p style="margin:0;color:#ffffff;font-size:16px;font-weight:700;line-height:1.35">Enterprise Project</p>
-                  <p style="margin:4px 0 0;color:#bae6fd;font-size:10px;font-weight:700;letter-spacing:1.1px;line-height:1.4">TEAM MANAGEMENT PLATFORM</p>
-                </td>
-              </tr></table>
+            <td align="center" style="background:#09152b;padding:24px">
+              <img src="cid:${BRAND_LOGO_CID}" width="64" height="64" alt="Enterprise Project logo" style="display:block;width:64px;height:64px;margin:0 auto 10px;border:0;outline:none;text-decoration:none">
+              <p style="margin:0;color:#ffffff;font-size:16px;font-weight:700;line-height:1.35">Enterprise Project</p>
+              <p style="margin:4px 0 0;color:#bae6fd;font-size:10px;font-weight:700;letter-spacing:1.1px;line-height:1.4">TEAM MANAGEMENT PLATFORM</p>
             </td>
           </tr>
           <tr><td style="padding:28px 26px 24px;font-size:14px;line-height:1.65;color:#334155">${contentWithStyledLinks}</td></tr>
