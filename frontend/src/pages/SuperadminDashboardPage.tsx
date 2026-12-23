@@ -455,7 +455,10 @@ export default function SuperadminDashboardPage() {
     person: PlatformUserRecord,
     action: 'restrict' | 'unrestrict' | 'block' | 'unblock' | 'delete',
   ) {
-    if (!window.confirm(`Confirm ${action} for ${person.fullName} (${person.email})?`)) return
+    const confirmation = action === 'delete'
+      ? `Permanently delete ${person.fullName} (${person.email})? Their account and sign-in will be removed. This cannot be undone.`
+      : `Confirm ${action} for ${person.fullName} (${person.email})?`
+    if (!window.confirm(confirmation)) return
     try {
       if (action === 'delete') {
         await superadminService.deletePerson(person.id)
@@ -1386,7 +1389,7 @@ function PeopleView({
                         <ShieldCheck className="size-4" />
                       </button>
                       <button
-                        title="Soft delete"
+                        title="Permanently delete account"
                         onClick={() => onAction(p, 'delete')}
                         className="rounded-lg p-1.5 text-rose-600 transition hover:bg-[#f5eaea]"
                       >
