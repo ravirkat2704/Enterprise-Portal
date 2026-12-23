@@ -585,6 +585,8 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
     const drawLetterhead = (pageIndex: number) => {
       const w = doc.page.width
       const h = doc.page.height
+      const prevBottom = doc.page.margins.bottom
+      doc.page.margins.bottom = 0
 
       // Top-right curved accent ribbon
       doc.save()
@@ -605,15 +607,19 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
       // Top-left Enterprise brand lockup
       drawEnterpriseMark(36, 20, 32, 1)
       doc.moveTo(74, 22).lineTo(74, 50).strokeColor('#CBD5E1').lineWidth(1).stroke()
-      doc.fillColor('#09152B').fontSize(15).font('Helvetica-Bold').text('Enterprise', 82, 22)
-      doc.fillColor('#475569').fontSize(8).font('Helvetica').text('Project & Team Management Platform', 82, 40)
+      doc.fillColor('#09152B').fontSize(15).font('Helvetica-Bold').text('Enterprise', 82, 22, { lineBreak: false })
+      doc.fillColor('#475569').fontSize(8).font('Helvetica').text('Project & Team Management Platform', 82, 40, { lineBreak: false })
 
       // Top-right tagline
       doc
         .fillColor('#334155')
         .fontSize(8)
         .font('Helvetica')
-        .text('Plan   |   Assign   |   Collaborate   |   Deliver', w - 260, 36, { width: 224, align: 'right' })
+        .text('Plan   |   Assign   |   Collaborate   |   Deliver', w - 260, 36, {
+          width: 224,
+          align: 'right',
+          lineBreak: false,
+        })
 
       // Header separator
       doc.moveTo(36, 58).lineTo(w - 36, 58).strokeColor('#E2E8F0').lineWidth(0.8).stroke()
@@ -645,12 +651,19 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
         .fillColor('#475569')
         .fontSize(7.5)
         .font('Helvetica')
-        .text('Enterprise Project & Team Management Platform   ·   support@enterprise-ptm.com   ·   www.enterprise-ptm.com', 36, h - 42)
+        .text(
+          'Enterprise Project & Team Management Platform   ·   support@enterprise-ptm.com   ·   www.enterprise-ptm.com',
+          36,
+          h - 42,
+          { lineBreak: false },
+        )
       doc
         .fillColor('#1E293B')
         .fontSize(7.5)
         .font('Helvetica-Bold')
-        .text(`Page ${pageIndex}`, w - 100, h - 42, { width: 64, align: 'right' })
+        .text(`Page ${pageIndex}`, w - 100, h - 42, { width: 64, align: 'right', lineBreak: false })
+
+      doc.page.margins.bottom = prevBottom
     }
 
     drawLetterhead(pageNum)
