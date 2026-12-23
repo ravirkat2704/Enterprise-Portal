@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import {
+  AlignmentType,
+  BorderStyle,
   Document as DocxDocument,
   ExternalHyperlink,
+  Footer,
+  Header,
   Packer,
   Paragraph,
   ShadingType,
@@ -504,11 +508,42 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
     const doc = new DocxDocument({
       sections: [
         {
+          headers: {
+            default: new Header({
+              children: [
+                new Paragraph({
+                  border: { bottom: { color: 'CBD5E1', space: 4, style: BorderStyle.SINGLE, size: 6 } },
+                  children: [
+                    new TextRun({ text: 'Enterprise', bold: true, size: 28, color: '09152B' }),
+                    new TextRun({ text: '  |  Project & Team Management Platform', size: 18, color: '475569' }),
+                    new TextRun({ text: '          Plan  |  Assign  |  Collaborate  |  Deliver', size: 16, color: '4F46E5' }),
+                  ],
+                }),
+              ],
+            }),
+          },
+          footers: {
+            default: new Footer({
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  border: { top: { color: '4F46E5', space: 4, style: BorderStyle.SINGLE, size: 8 } },
+                  children: [
+                    new TextRun({
+                      text: 'Enterprise Project & Team Management Platform  ·  support@enterprise-ptm.com  ·  www.enterprise-ptm.com',
+                      size: 16,
+                      color: '475569',
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          },
           children: [
             new Paragraph({ children: [new TextRun({ text: data.title, bold: true, size: 32, color: '09152B' })] }),
             new Paragraph({ children: [new TextRun({ text: `Generated: ${new Date().toISOString()}`, size: 18, color: '475569' })] }),
             ...(data.summary ?? []).map(
-              (item) => new Paragraph({ children: [new TextRun({ text: `${item.label}: ${item.value}`, bold: true, size: 20 })] }),
+              (item) => new Paragraph({ children: [new TextRun({ text: `${item.label}: ${item.value}`, bold: true, size: 20, color: '1E293B' })] }),
             ),
             new Paragraph({ text: '' }),
             new Table({
@@ -522,7 +557,7 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
     return Packer.toBuffer(doc)
   }
 
-  // PDF (Landscape A4 with structured columns & clickable document links)
+  // PDF (Landscape A4 with Enterprise Letterhead Template & clickable document links)
   return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape' })
     const chunks: Buffer[] = []
@@ -530,20 +565,109 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
     doc.on('end', () => resolve(Buffer.concat(chunks)))
     doc.on('error', reject)
 
-    doc.rect(36, 32, doc.page.width - 72, 46).fill('#09152B')
-    doc.fillColor('#FFFFFF').fontSize(15).font('Helvetica-Bold').text(data.title, 48, 43)
-    doc.fillColor('#CBD5E1').fontSize(8.5).font('Helvetica').text(`Generated: ${new Date().toISOString()}`, 48, 62)
+    const drawEnterpriseMark = (x: number, y: number, size: number, opacity = 1) => {
+      const s = size / 64
+      doc.save()
+      doc.translate(x, y).scale(s).fillOpacity(opacity)
+      doc
+        .path('M32 4L56 17.8V26.2L47 21L32 12.5L17 21V31.5L39 19.2L47 23.8L17 40.5V43.2L32 51.8L54.5 38.8C51.2 46.8 42.5 55.2 32 60L8 46.2V17.8L32 4Z')
+        .fill('#2563EB')
+      doc.roundedRect(27, 38, 5, 9, 1.5).fill('#38BDF8')
+      doc.roundedRect(35, 33, 5, 14, 1.5).fill('#2563EB')
+      doc.roundedRect(43, 27, 5, 19, 1.5).fill('#4F46E5')
+      doc
+        .path('M23 48.5C33.5 48.5 44.5 43.2 52.5 33.5C47.5 44 37.5 51.2 24.5 51.5L23 48.5Z')
+        .fill('#4F46E5')
+      doc.restore()
+    }
 
-    let y = 92
+    let pageNum = 1
+    const drawLetterhead = (pageIndex: number) => {
+      const w = doc.page.width
+      const h = doc.page.height
+
+      // Top-right curved accent ribbon
+      doc.save()
+      doc
+        .moveTo(w * 0.62, 0)
+        .bezierCurveTo(w * 0.78, 22, w * 0.9, 6, w, 46)
+        .lineTo(w, 0)
+        .closePath()
+        .fill('#4F46E5')
+      doc
+        .moveTo(w * 0.76, 0)
+        .bezierCurveTo(w * 0.88, 12, w * 0.95, 22, w, 62)
+        .lineTo(w, 0)
+        .closePath()
+        .fill('#09152B')
+      doc.restore()
+
+      // Top-left Enterprise brand lockup
+      drawEnterpriseMark(36, 20, 32, 1)
+      doc.moveTo(74, 22).lineTo(74, 50).strokeColor('#CBD5E1').lineWidth(1).stroke()
+      doc.fillColor('#09152B').fontSize(15).font('Helvetica-Bold').text('Enterprise', 82, 22)
+      doc.fillColor('#475569').fontSize(8).font('Helvetica').text('Project & Team Management Platform', 82, 40)
+
+      // Top-right tagline
+      doc
+        .fillColor('#334155')
+        .fontSize(8)
+        .font('Helvetica')
+        .text('Plan   |   Assign   |   Collaborate   |   Deliver', w - 260, 36, { width: 224, align: 'right' })
+
+      // Header separator
+      doc.moveTo(36, 58).lineTo(w - 36, 58).strokeColor('#E2E8F0').lineWidth(0.8).stroke()
+
+      // Subtle centered background watermark
+      drawEnterpriseMark(w / 2 - 90, h / 2 - 90, 180, 0.045)
+
+      // Bottom curved footer ribbon
+      doc.save()
+      doc
+        .moveTo(0, h - 22)
+        .bezierCurveTo(w * 0.35, h - 38, w * 0.65, h - 8, w, h - 34)
+        .lineTo(w, h)
+        .lineTo(0, h)
+        .closePath()
+        .fill('#4F46E5')
+      doc
+        .moveTo(0, h - 14)
+        .bezierCurveTo(w * 0.4, h - 28, w * 0.72, h - 4, w, h - 22)
+        .lineTo(w, h)
+        .lineTo(0, h)
+        .closePath()
+        .fill('#09152B')
+      doc.restore()
+
+      // Footer text above wave
+      doc.moveTo(36, h - 48).lineTo(w - 36, h - 48).strokeColor('#E2E8F0').lineWidth(0.6).stroke()
+      doc
+        .fillColor('#475569')
+        .fontSize(7.5)
+        .font('Helvetica')
+        .text('Enterprise Project & Team Management Platform   ·   support@enterprise-ptm.com   ·   www.enterprise-ptm.com', 36, h - 42)
+      doc
+        .fillColor('#1E293B')
+        .fontSize(7.5)
+        .font('Helvetica-Bold')
+        .text(`Page ${pageIndex}`, w - 100, h - 42, { width: 64, align: 'right' })
+    }
+
+    drawLetterhead(pageNum)
+
+    doc.fillColor('#09152B').fontSize(14).font('Helvetica-Bold').text(data.title, 36, 70)
+    doc.fillColor('#64748B').fontSize(8.5).font('Helvetica').text(`Generated: ${new Date().toISOString()}`, 36, 87)
+
+    let y = 104
     if (data.summary?.length) {
-      doc.fillColor('#0F172A').fontSize(9.5).font('Helvetica-Bold').text('Performance Summary:', 36, y)
-      y += 14
-      doc.fontSize(9).font('Helvetica').fillColor('#334155').text(
+      doc.fillColor('#0F172A').fontSize(9).font('Helvetica-Bold').text('Performance Summary:', 36, y)
+      y += 13
+      doc.fontSize(8.5).font('Helvetica').fillColor('#334155').text(
         data.summary.map((item) => `${item.label}: ${item.value}`).join('   |   '),
         36,
         y,
       )
-      y += 20
+      y += 18
     }
 
     const usableW = doc.page.width - 72
@@ -572,9 +696,11 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
       )
       const rowH = Math.max(22, Math.min(90, estimatedLines * 11 + 8))
 
-      if (y + rowH > doc.page.height - 40) {
+      if (y + rowH > doc.page.height - 58) {
         doc.addPage({ margin: 36, size: 'A4', layout: 'landscape' })
-        y = drawHeader(36)
+        pageNum += 1
+        drawLetterhead(pageNum)
+        y = drawHeader(68)
       }
 
       if (rIdx % 2 === 1) {
