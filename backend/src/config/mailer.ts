@@ -2,6 +2,10 @@ import nodemailer, { type Transporter } from 'nodemailer'
 import { getEnv } from './env.js'
 import { logger } from './logger.js'
 import { AppError } from '../utils/errors.js'
+import { getEnterpriseLogoPng } from '../utils/brandLogoPng.js'
+
+const BRAND_LOGO_CID = 'enterprise-platform-logo@enterprise-project'
+const BRAND_NAME = 'Enterprise Project & Team Management Platform'
 
 export interface MailPayload {
   to: string
@@ -102,8 +106,31 @@ function smtpFailureHint(error: unknown): string {
 
 export async function sendSmtpMessage(
   mailer: Transporter,
-  message: { from?: string; to: string; bcc?: string[]; subject: string; text: string; html: string },
+  message: {
+    from?: string
+    to: string
+    bcc?: string[]
+    subject: string
+    text: string
+    html: string
+    attachments?: Array<{ filename: string; content: Buffer; contentType?: string; cid?: string }>
+  },
 ): Promise<void> {
+  const brandedMessage = {
+    ...message,
+    text: `${BRAND_NAME}\n\n${message.text.trim()}\n\nSent by ${BRAND_NAME}.`,
+    html: buildBrandedEmailHtml(message.html),
+    attachments: [
+      ...(message.attachments ?? []),
+      {
+        filename: 'enterprise-platform-logo.png',
+        content: getEnterpriseLogoPng(),
+        contentType: 'image/png',
+        contentDisposition: 'inline',
+        cid: BRAND_LOGO_CID,
+      },
+    ],
+  }
   const delays = [0, 400, 1200]
   let lastError: unknown
   const brandedMessage = {
@@ -146,6 +173,47 @@ export async function sendSmtpMessage(
     `Email could not be sent. ${smtpFailureHint(lastError)}`,
     temporary ? 'SMTP_TEMPORARY_FAILURE' : 'SMTP_DELIVERY_FAILED',
   )
+}
+
+function buildBrandedEmailHtml(content: string): string {
+  const year = new Date().getFullYear()
+  const contentWithStyledLinks = content.replace(
+    /<a\b([^>]*)>/gi,
+    (_tag, attributes: string) => {
+      const buttonStyle = 'display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:8px'
+      const existingStyle = attributes.match(/\sstyle=(['"])(.*?)\1/i)
+      const nextAttributes = existingStyle
+        ? attributes.replace(existingStyle[0], ` style="${existingStyle[2]};${buttonStyle}"`)
+        : `${attributes} style="${buttonStyle}"`
+      return `<a${nextAttributes}>`
+    },
+  )
+  return `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  <body style="margin:0;background:#f1f5f9;color:#0f172a;font-family:Arial,Helvetica,sans-serif">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:28px 12px">
+      <tr><td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #dbe4f0;border-radius:16px;overflow:hidden">
+          <tr>
+            <td align="center" style="background:#09152b;padding:24px">
+              <img src="cid:${BRAND_LOGO_CID}" width="64" height="64" alt="Enterprise Project logo" style="display:block;width:64px;height:64px;margin:0 auto 10px;border:0;outline:none;text-decoration:none">
+              <p style="margin:0;color:#ffffff;font-size:16px;font-weight:700;line-height:1.35">Enterprise Project</p>
+              <p style="margin:4px 0 0;color:#bae6fd;font-size:10px;font-weight:700;letter-spacing:1.1px;line-height:1.4">TEAM MANAGEMENT PLATFORM</p>
+            </td>
+          </tr>
+          <tr><td style="padding:28px 26px 24px;font-size:14px;line-height:1.65;color:#334155">${contentWithStyledLinks}</td></tr>
+          <tr>
+            <td style="border-top:1px solid #e2e8f0;padding:16px 26px;background:#f8fafc;color:#64748b;font-size:11px;line-height:1.5">
+              <p style="margin:0">This is an automated message from ${BRAND_NAME}.</p>
+              <p style="margin:4px 0 0">© ${year} Enterprise Project</p>
+            </td>
+          </tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>`
 }
 
 export async function verifySmtpConnection(): Promise<{

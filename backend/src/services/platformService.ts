@@ -4,8 +4,11 @@ import { AuditLogModel } from '../models/AuditLog.js'
 import { InvitationModel } from '../models/Invitation.js'
 import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
+import { NotificationModel } from '../models/Notification.js'
+import { PasswordResetOtpModel } from '../models/PasswordResetOtp.js'
 import { PlanModel } from '../models/Plan.js'
 import { PlatformSettingsModel } from '../models/PlatformSettings.js'
+import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { SubscriptionModel } from '../models/Subscription.js'
 import { UserModel } from '../models/User.js'
 import type { AuthContext } from '../types/express.js'
@@ -378,10 +381,42 @@ export async function changePlatformUserAccess(
 
   const now = new Date()
   if (action === 'delete') {
-    user.accountStatus = 'deleted'
-    user.deletedAt = now
-    user.deletedBy = toObjectId(actor.userId, 'actorUserId')
-    user.statusReason = reason
+    const targetUserId = user._id
+    const targetEmail = user.email
+
+    // Preserve memberships as removed so projects, tasks, and discussions keep
+    // their historical references, while permanently removing the login identity.
+    await MembershipModel.updateMany(
+      { userId: targetUserId, status: { $ne: 'removed' } },
+      {
+        $set: {
+          status: 'removed',
+          restrictionReason: reason ?? 'Account permanently deleted',
+          restrictedAt: now,
+          restrictedBy: toObjectId(actor.userId, 'actorUserId'),
+        },
+      },
+    )
+    await Promise.all([
+      RefreshSessionModel.deleteMany({ userId: targetUserId }),
+      PasswordResetOtpModel.deleteMany({ userId: targetUserId }),
+      NotificationModel.deleteMany({ recipientUserId: targetUserId }),
+    ])
+
+    await recordAuditLog({
+      scope: 'platform',
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: 'superadmin',
+      action: 'platform.user_delete',
+      targetType: 'user',
+      targetId: targetUserId.toString(),
+      reason,
+      metadata: { deletedEmail: targetEmail },
+      ...meta,
+    })
+    await UserModel.deleteOne({ _id: targetUserId })
+    return { message: 'User account permanently deleted.', accountStatus: 'deleted' }
   } else if (action === 'block') {
     user.accountStatus = 'blocked'
     user.restrictedAt = now
@@ -405,7 +440,7 @@ export async function changePlatformUserAccess(
   }
   await user.save()
 
-  if (action === 'block' || action === 'restrict' || action === 'suspend' || action === 'delete') {
+  if (action === 'block' || action === 'restrict' || action === 'suspend') {
     await revokeAllUserSessions(user._id, `platform_${action}`)
   }
 
