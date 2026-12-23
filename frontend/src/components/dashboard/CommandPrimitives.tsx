@@ -14,6 +14,7 @@ import {
   Plus,
   Settings2,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   X,
