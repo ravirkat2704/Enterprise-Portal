@@ -55,19 +55,18 @@ import {
 import type { AuthUser } from '../types/auth'
 import './SuperadminRevamp.css'
 
-type View = 'Courses' | 'Overview' | 'My tasks' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
+type View = 'Courses' | 'Overview' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
 
 const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
   { name: 'Courses', label: 'Course Catalog', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
   { name: 'Overview', label: 'Workspace Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'My tasks', label: 'Assigned Tasks', shortLabel: 'Tasks', group: 'Workspace', icon: ClipboardList },
   { name: 'My projects', label: 'Active Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
   { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
   { name: 'Reports', label: 'Work Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
   { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
-const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My tasks', 'My projects']
+const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My projects', 'Activity']
 
 export default function EmployeeDashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null)
@@ -80,6 +79,7 @@ export default function EmployeeDashboardPage() {
   const [profile, setProfile] = useState<EmployeeProfile | null>(null)
   const [query, setQuery] = useState('')
   const [taskFocus, setTaskFocus] = useState<'all' | 'open' | 'priority' | 'review' | 'completed'>('all')
+  const [nestedOpen, setNestedOpen] = useState(false)
   const [selected, setSelected] = useState<TaskRecord | null>(null)
   const [discussionProject, setDiscussionProject] = useState<ProjectRecord | null>(null)
   const [comment, setComment] = useState('')
@@ -185,7 +185,7 @@ export default function EmployeeDashboardPage() {
       if (item.entityType === 'task') {
         const task = tasks.find((candidate) => candidate.id === item.entityId)
         if (task) {
-          setView('My tasks')
+          setView('Overview')
           setSelected(task)
         }
       } else if (item.entityType === 'project') {
@@ -380,10 +380,7 @@ export default function EmployeeDashboardPage() {
   }
 
   const activeCount = tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled').length
-  const navItems = menu.filter((item) => user?.organizationId || item.name === 'Courses').map((item) => ({
-    ...item,
-    ...(item.name === 'My tasks' ? { badge: activeCount } : {}),
-  }))
+  const navItems = menu.filter((item) => user?.organizationId || item.name === 'Courses')
 
   return (
     <>
@@ -428,7 +425,11 @@ export default function EmployeeDashboardPage() {
           {
             label: 'My Tasks',
             icon: ClipboardList,
-            onClick: () => setView('My tasks'),
+            onClick: () => {
+              setTaskFocus('open')
+              setNestedOpen(true)
+              setView('Overview')
+            },
           },
           ] : []),
         ]}
@@ -446,22 +447,15 @@ export default function EmployeeDashboardPage() {
           <Overview
             user={user}
             tasks={tasks}
-            projectName={projectName}
-            go={(next, focus = 'all') => {
-              setTaskFocus(focus)
-              setView(next)
-            }}
-            openTask={setSelected}
-          />
-        )}
-        {view === 'My tasks' && (
-          <MyTasks
-            tasks={filteredTasks}
-            taskFocus={taskFocus}
-            setTaskFocus={setTaskFocus}
+            filteredTasks={filteredTasks}
             projectName={projectName}
             search={query}
             setSearch={setQuery}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
+            nestedOpen={nestedOpen}
+            setNestedOpen={setNestedOpen}
+            go={setView}
             openTask={setSelected}
             nextAction={nextAction}
             update={changeStatus}
@@ -733,17 +727,44 @@ function CoursesView({
 function Overview({
   user,
   tasks,
+  filteredTasks,
   projectName,
+  search,
+  setSearch,
+  taskFocus,
+  setTaskFocus,
+  nestedOpen,
+  setNestedOpen,
   go,
   openTask,
+  nextAction,
+  update,
 }: {
   user: AuthUser | null
   tasks: TaskRecord[]
+  filteredTasks: TaskRecord[]
   projectName: (id: string) => string
-  go: (view: View, focus?: 'all' | 'open' | 'priority' | 'review' | 'completed') => void
+  search: string
+  setSearch: (value: string) => void
+  taskFocus: 'all' | 'open' | 'priority' | 'review' | 'completed'
+  setTaskFocus: (value: 'all' | 'open' | 'priority' | 'review' | 'completed') => void
+  nestedOpen: boolean
+  setNestedOpen: (value: boolean) => void
+  go: (view: View) => void
   openTask: (task: TaskRecord) => void
+  nextAction: (task: TaskRecord) => TaskStatus | null
+  update: (task: TaskRecord, status: TaskStatus) => void
 }) {
   const active = tasks.filter((task) => task.status !== 'completed' && task.status !== 'cancelled')
+  const toggleFocus = (focus: 'open' | 'priority' | 'review' | 'completed') => {
+    if (nestedOpen && taskFocus === focus) {
+      setNestedOpen(false)
+      return
+    }
+    setTaskFocus(focus)
+    setNestedOpen(true)
+  }
+
   return (
     <div className="space-y-6">
       <section className="sr-hero-banner pb-6">
@@ -763,11 +784,11 @@ function Overview({
           </div>
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => go('My tasks')}
+              onClick={() => toggleFocus('open')}
               className="sr-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs"
             >
               <ClipboardList className="size-3.5" />
-              Open my board
+              {nestedOpen ? 'Hide task board' : 'Open my board'}
             </button>
             <button
               onClick={() => go('Reports')}
@@ -788,8 +809,8 @@ function Overview({
           icon={ClipboardList}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
-          onClick={() => go('My tasks', 'open')}
-          actionLabel="View open"
+          onClick={() => toggleFocus('open')}
+          actionLabel={nestedOpen && taskFocus === 'open' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="Priority work"
@@ -798,8 +819,8 @@ function Overview({
           icon={CalendarDays}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
-          onClick={() => go('My tasks', 'priority')}
-          actionLabel="View priority"
+          onClick={() => toggleFocus('priority')}
+          actionLabel={nestedOpen && taskFocus === 'priority' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="In review"
@@ -808,8 +829,8 @@ function Overview({
           icon={Check}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
-          onClick={() => go('My tasks', 'review')}
-          actionLabel="View review"
+          onClick={() => toggleFocus('review')}
+          actionLabel={nestedOpen && taskFocus === 'review' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="Completed"
@@ -818,10 +839,39 @@ function Overview({
           icon={Activity}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
-          onClick={() => go('My tasks', 'completed')}
-          actionLabel="View history"
+          onClick={() => toggleFocus('completed')}
+          actionLabel={nestedOpen && taskFocus === 'completed' ? 'Hide' : 'Open here'}
         />
       </div>
+
+      {nestedOpen && (
+        <CommandCard
+          title="Assigned Tasks"
+          subtitle="Nested task workspace — click any task card to submit work or view history"
+          action={
+            <button
+              type="button"
+              onClick={() => setNestedOpen(false)}
+              className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text"
+            >
+              Close
+            </button>
+          }
+          padded
+        >
+          <MyTasks
+            tasks={filteredTasks}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
+            projectName={projectName}
+            search={search}
+            setSearch={setSearch}
+            openTask={openTask}
+            nextAction={nextAction}
+            update={update}
+          />
+        </CommandCard>
+      )}
 
       {/* 8/4 Chart Split */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -860,7 +910,7 @@ function Overview({
           subtitle="Your next assigned items"
           action={
             <button
-              onClick={() => go('My tasks')}
+              onClick={() => toggleFocus('open')}
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-soft"
             >
               Open board <ArrowRight className="size-3.5" />

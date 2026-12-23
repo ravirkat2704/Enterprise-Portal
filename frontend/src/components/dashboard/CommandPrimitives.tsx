@@ -26,6 +26,7 @@ import { workspaceService, type NotificationPreferences, type NotificationRecord
 import { DecorativeRibbons } from '../DecorativeRibbons'
 import { EnterpriseLogoMark } from '../EnterpriseLogo'
 import { KpiSparkline } from './DashboardCharts'
+import { UserProfilePreviewModal } from './UserProfilePreviewModal'
 
 export type CommandNavItem<T extends string> = {
   name: T
@@ -175,6 +176,7 @@ export function CommandShell<T extends string>({
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const [selfPreviewOpen, setSelfPreviewOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationRecord[]>([])
   const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread'>('all')
@@ -487,15 +489,22 @@ export function CommandShell<T extends string>({
             (isCollapsed ? 'flex-col gap-2' : 'gap-2.5')
           }
         >
-          <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
-          {!isCollapsed && (
-            <div className="min-w-0 flex-1">
-              <b className="block truncate text-xs font-semibold text-white">
-                {user?.fullName || fallbackUserLabel}
-              </b>
-              <small className="block truncate text-[11px] text-sky-200/90">{user?.email}</small>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setSelfPreviewOpen(true)}
+            title="View profile details"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left transition hover:opacity-90"
+          >
+            <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
+            {!isCollapsed && (
+              <div className="min-w-0 flex-1">
+                <b className="block truncate text-xs font-semibold text-white">
+                  {user?.fullName || fallbackUserLabel}
+                </b>
+                <small className="block truncate text-[11px] text-sky-200/90">{user?.email}</small>
+              </div>
+            )}
+          </button>
           <button
             onClick={onSignOut}
             title="Sign out"
@@ -861,6 +870,20 @@ export function CommandShell<T extends string>({
         </main>
       </div>
 
+      {selfPreviewOpen && user && (
+        <UserProfilePreviewModal
+          person={{
+            fullName: user.fullName || fallbackUserLabel,
+            email: user.email,
+            phone: user.phone,
+            designation: user.designation,
+            role: roleLabel || user.role,
+            avatarUrl: user.avatarUrl,
+          }}
+          onClose={() => setSelfPreviewOpen(false)}
+        />
+      )}
+
       {/* Floating Toast */}
       {notice && (
         <div
@@ -1154,7 +1177,27 @@ export function CommandEmptyBlock({ text }: { text: string }) {
   return <div className="p-10 text-center text-xs text-[#64748b]">{text}</div>
 }
 
-export function CommandAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
+export function CommandAvatar({
+  name,
+  avatarUrl,
+  onClick,
+}: {
+  name: string
+  avatarUrl?: string
+  onClick?: () => void
+}) {
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title={`View ${name}'s profile`}
+        className="shrink-0 rounded-full transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
+      >
+        <AvatarBadge name={name} avatarUrl={avatarUrl} />
+      </button>
+    )
+  }
   return <AvatarBadge name={name} avatarUrl={avatarUrl} />
 }
 

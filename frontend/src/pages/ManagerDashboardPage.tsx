@@ -36,6 +36,7 @@ import {
 import { GlassBarChart, GlassDonutChart } from '../components/dashboard/DashboardCharts'
 import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
 import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel'
+import { UserProfilePreviewModal, type ProfileInspectTarget } from '../components/dashboard/UserProfilePreviewModal'
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
@@ -59,10 +60,8 @@ import './SuperadminRevamp.css'
 
 type View =
   | 'Overview'
-  | 'My team'
   | 'Projects'
   | 'Tasks'
-  | 'Review queue'
   | 'Course requests'
   | 'Reports'
   | 'Activity'
@@ -72,6 +71,8 @@ type DirectReport = {
   membershipId: string
   fullName: string
   email: string
+  phone?: string
+  avatarUrl?: string
   role: string
   designation?: string
   status: string
@@ -80,17 +81,15 @@ type DirectReport = {
 
 const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', label: 'Team Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'My team', label: 'Direct Reports', shortLabel: 'Team', group: 'Workspace', icon: Users },
   { name: 'Projects', label: 'Assigned Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
   { name: 'Tasks', label: 'Execution Board', shortLabel: 'Board', group: 'Workspace', icon: ClipboardList },
-  { name: 'Review queue', label: 'Approval Queue', shortLabel: 'Approvals', group: 'Operations', icon: Check },
   { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
   { name: 'Reports', label: 'Performance Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
   { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
   { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
-const primaryMobileTabs: View[] = ['Overview', 'Tasks', 'Review queue', 'Course requests']
+const primaryMobileTabs: View[] = ['Overview', 'Projects', 'Tasks', 'Course requests']
 
 export default function ManagerDashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null)
@@ -103,6 +102,8 @@ export default function ManagerDashboardPage() {
   const [metrics, setMetrics] = useState<TaskMetrics | null>(null)
   const [search, setSearch] = useState('')
   const [taskFocus, setTaskFocus] = useState<'all' | 'open' | 'high_priority'>('all')
+  const [nestedPanel, setNestedPanel] = useState<'team' | 'open_tasks' | 'review_queue' | 'high_priority' | null>(null)
+  const [inspectedPerson, setInspectedPerson] = useState<ProfileInspectTarget | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<'task' | null>(null)
@@ -190,7 +191,7 @@ export default function ManagerDashboardPage() {
       const item = (event as CustomEvent<{ entityType?: string; entityId?: string; type?: string }>).detail
       if (!item?.entityId) return
       if (item.entityType === 'task') {
-        setView(item.type?.includes('review') ? 'Review queue' : 'Tasks')
+        setView(item.type?.includes('review') ? 'Overview' : 'Tasks')
         setSelectedTaskId(item.entityId)
       } else if (item.entityType === 'project') {
         const project = projects.find((candidate) => candidate.id === item.entityId)
@@ -356,7 +357,7 @@ export default function ManagerDashboardPage() {
 
   const navItems = menu.map((item) => ({
     ...item,
-    ...(item.name === 'Review queue' ? { badge: reviewTasks.length } : {}),
+    ...(item.name === 'Overview' && reviewTasks.length > 0 ? { badge: reviewTasks.length } : {}),
     ...(item.name === 'Course requests' ? { badge: courseRequests.filter((r) => r.status === 'pending_manager').length } : {}),
   }))
 
@@ -405,25 +406,24 @@ export default function ManagerDashboardPage() {
           <Overview
             user={user}
             members={members}
+            filteredMembers={filteredMembers}
             projects={projects}
             tasks={tasks}
+            reviewTasks={reviewTasks}
+            search={search}
+            setSearch={setSearch}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
+            nestedPanel={nestedPanel}
+            setNestedPanel={setNestedPanel}
             projectName={projectName}
             memberName={memberName}
-            go={(next, focus = 'all') => {
-              setTaskFocus(focus)
-              setView(next)
-            }}
             review={decide}
-            onOpenDialog={setDialog}
-          />
-        )}
-        {view === 'My team' && (
-          <Team
-            members={filteredMembers}
-            tasks={tasks}
-            query={search}
-            setQuery={setSearch}
+            onOpenTask={(task) => setSelectedTaskId(task.id)}
+            onMoveTask={(task, target) => void moveTask(task, target)}
             onToggleRestrict={toggleMemberRestriction}
+            onInspectPerson={setInspectedPerson}
+            onOpenDialog={setDialog}
           />
         )}
         {view === 'Projects' && (
@@ -439,15 +439,6 @@ export default function ManagerDashboardPage() {
             create={() => setDialog('task')}
             onOpen={(task) => setSelectedTaskId(task.id)}
             onMoveTask={(task, target) => void moveTask(task, target)}
-          />
-        )}
-        {view === 'Review queue' && (
-          <ReviewQueue
-            tasks={reviewTasks}
-            projectName={projectName}
-            memberName={memberName}
-            decide={decide}
-            onOpen={(task) => setSelectedTaskId(task.id)}
           />
         )}
         {view === 'Course requests' && (
@@ -571,6 +562,7 @@ export default function ManagerDashboardPage() {
           onClose={() => setDiscussionProject(null)}
         />
       )}
+      <UserProfilePreviewModal person={inspectedPerson} onClose={() => setInspectedPerson(null)} />
     </>
   )
 }
@@ -578,22 +570,44 @@ export default function ManagerDashboardPage() {
 function Overview({
   user,
   members,
+  filteredMembers,
   projects,
   tasks,
+  reviewTasks,
+  search,
+  setSearch,
+  taskFocus,
+  setTaskFocus,
+  nestedPanel,
+  setNestedPanel,
   projectName,
   memberName,
-  go,
   review,
+  onOpenTask,
+  onMoveTask,
+  onToggleRestrict,
+  onInspectPerson,
   onOpenDialog,
 }: {
   user: AuthUser | null
   members: DirectReport[]
+  filteredMembers: DirectReport[]
   projects: ProjectRecord[]
   tasks: TaskRecord[]
+  reviewTasks: TaskRecord[]
+  search: string
+  setSearch: (value: string) => void
+  taskFocus: 'all' | 'open' | 'high_priority'
+  setTaskFocus: (value: 'all' | 'open' | 'high_priority') => void
+  nestedPanel: 'team' | 'open_tasks' | 'review_queue' | 'high_priority' | null
+  setNestedPanel: (value: 'team' | 'open_tasks' | 'review_queue' | 'high_priority' | null) => void
   projectName: (id: string) => string
   memberName: (id?: string) => string
-  go: (view: View, focus?: 'all' | 'open' | 'high_priority') => void
   review: (id: string, approve: boolean) => void
+  onOpenTask: (task: TaskRecord) => void
+  onMoveTask: (task: TaskRecord, target: KanbanLaneKey) => void
+  onToggleRestrict: (member: DirectReport) => void
+  onInspectPerson: (person: ProfileInspectTarget) => void
   onOpenDialog: (kind: 'task') => void
 }) {
   const pending = tasks.filter((task) => task.status === 'review')
@@ -601,6 +615,16 @@ function Overview({
   const highCount = tasks.filter(
     (t) => (t.priority === 'high' || t.priority === 'critical') && t.status !== 'completed' && t.status !== 'cancelled',
   ).length
+
+  const togglePanel = (panel: 'team' | 'open_tasks' | 'review_queue' | 'high_priority') => {
+    if (nestedPanel === panel) {
+      setNestedPanel(null)
+      return
+    }
+    if (panel === 'open_tasks') setTaskFocus('open')
+    if (panel === 'high_priority') setTaskFocus('high_priority')
+    setNestedPanel(panel)
+  }
 
   return (
     <div className="space-y-6">
@@ -640,8 +664,8 @@ function Overview({
           icon={Users}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
-          onClick={() => go('My team')}
-          actionLabel="View team"
+          onClick={() => togglePanel('team')}
+          actionLabel={nestedPanel === 'team' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="Open tasks"
@@ -650,8 +674,8 @@ function Overview({
           icon={ClipboardList}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
-          onClick={() => go('Tasks', 'open')}
-          actionLabel="View open"
+          onClick={() => togglePanel('open_tasks')}
+          actionLabel={nestedPanel === 'open_tasks' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="Waiting for review"
@@ -660,8 +684,8 @@ function Overview({
           icon={Check}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
-          onClick={() => go('Review queue')}
-          actionLabel="Review now"
+          onClick={() => togglePanel('review_queue')}
+          actionLabel={nestedPanel === 'review_queue' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="High priority"
@@ -670,10 +694,77 @@ function Overview({
           icon={CircleAlert}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
-          onClick={() => go('Tasks', 'high_priority')}
-          actionLabel="View priority"
+          onClick={() => togglePanel('high_priority')}
+          actionLabel={nestedPanel === 'high_priority' ? 'Hide' : 'Open here'}
         />
       </div>
+
+      {nestedPanel === 'team' && (
+        <CommandCard
+          title="Direct Reports"
+          subtitle="Click any member photo to view contact details"
+          action={
+            <button type="button" onClick={() => setNestedPanel(null)} className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text">
+              Close
+            </button>
+          }
+          padded
+        >
+          <Team
+            members={filteredMembers}
+            tasks={tasks}
+            query={search}
+            setQuery={setSearch}
+            onToggleRestrict={onToggleRestrict}
+            onInspectPerson={onInspectPerson}
+          />
+        </CommandCard>
+      )}
+
+      {(nestedPanel === 'open_tasks' || nestedPanel === 'high_priority') && (
+        <CommandCard
+          title={nestedPanel === 'high_priority' ? 'High Priority Tasks' : 'Open Team Tasks'}
+          subtitle="Nested task board — drag cards or click any task to review details"
+          action={
+            <button type="button" onClick={() => setNestedPanel(null)} className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text">
+              Close
+            </button>
+          }
+          padded
+        >
+          <TaskBoard
+            tasks={tasks}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
+            projectName={projectName}
+            memberName={memberName}
+            create={() => onOpenDialog('task')}
+            onOpen={onOpenTask}
+            onMoveTask={onMoveTask}
+          />
+        </CommandCard>
+      )}
+
+      {nestedPanel === 'review_queue' && (
+        <CommandCard
+          title="Approval Queue"
+          subtitle="Review submitted employee work right inside Overview"
+          action={
+            <button type="button" onClick={() => setNestedPanel(null)} className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text">
+              Close
+            </button>
+          }
+          padded
+        >
+          <ReviewQueue
+            tasks={reviewTasks}
+            projectName={projectName}
+            memberName={memberName}
+            decide={review}
+            onOpen={onOpenTask}
+          />
+        </CommandCard>
+      )}
 
       {/* 8/4 Chart Split */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -710,7 +801,7 @@ function Overview({
           subtitle="Submitted work from your team"
           action={
             <button
-              onClick={() => go('Review queue')}
+              onClick={() => togglePanel('review_queue')}
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-soft"
             >
               Open queue <ArrowRight className="size-3.5" />
@@ -753,7 +844,7 @@ function Overview({
           subtitle="Open assignments by direct report"
           action={
             <button
-              onClick={() => go('My team')}
+              onClick={() => togglePanel('team')}
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-soft"
             >
               View team <ArrowRight className="size-3.5" />
@@ -767,7 +858,20 @@ function Overview({
                 key={member.membershipId}
                 className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition hover:bg-bg"
               >
-                <CommandAvatar name={member.fullName} />
+                <CommandAvatar
+                  name={member.fullName}
+                  avatarUrl={member.avatarUrl}
+                  onClick={() =>
+                    onInspectPerson({
+                      fullName: member.fullName,
+                      email: member.email,
+                      phone: member.phone,
+                      designation: member.designation,
+                      role: member.role,
+                      avatarUrl: member.avatarUrl,
+                    })
+                  }
+                />
                 <span className="min-w-0 flex-1">
                   <b className="block truncate text-xs font-semibold text-text">{member.fullName}</b>
                   <small className="text-[11px] text-muted">{member.designation ?? member.role}</small>
@@ -800,12 +904,14 @@ function Team({
   query,
   setQuery,
   onToggleRestrict,
+  onInspectPerson,
 }: {
   members: DirectReport[]
   tasks: TaskRecord[]
   query: string
   setQuery: (value: string) => void
   onToggleRestrict: (m: DirectReport) => void
+  onInspectPerson: (person: ProfileInspectTarget) => void
 }) {
   return (
     <div className="space-y-4">
@@ -833,9 +939,25 @@ function Team({
             return (
               <div key={member.membershipId} className="space-y-3 p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <b className="block truncate text-sm text-text">{member.fullName}</b>
-                    <small className="block truncate text-[11px] text-muted">{member.email}</small>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <CommandAvatar
+                      name={member.fullName}
+                      avatarUrl={member.avatarUrl}
+                      onClick={() =>
+                        onInspectPerson({
+                          fullName: member.fullName,
+                          email: member.email,
+                          phone: member.phone,
+                          designation: member.designation,
+                          role: member.role,
+                          avatarUrl: member.avatarUrl,
+                        })
+                      }
+                    />
+                    <div className="min-w-0">
+                      <b className="block truncate text-sm text-text">{member.fullName}</b>
+                      <small className="block truncate text-[11px] text-muted">{member.email}</small>
+                    </div>
                   </div>
                   <CommandStatusPill value={member.status} />
                 </div>
@@ -877,8 +999,26 @@ function Team({
               {members.map((member) => (
                 <tr key={member.membershipId} className="sr-table-row border-b border-border last:border-0">
                   <td className="px-5 py-3.5">
-                    <b className="block text-text">{member.fullName}</b>
-                    <small className="text-muted">{member.email}</small>
+                    <div className="flex items-center gap-2.5">
+                      <CommandAvatar
+                        name={member.fullName}
+                        avatarUrl={member.avatarUrl}
+                        onClick={() =>
+                          onInspectPerson({
+                            fullName: member.fullName,
+                            email: member.email,
+                            phone: member.phone,
+                            designation: member.designation,
+                            role: member.role,
+                            avatarUrl: member.avatarUrl,
+                          })
+                        }
+                      />
+                      <div className="min-w-0">
+                        <b className="block text-text">{member.fullName}</b>
+                        <small className="text-muted">{member.email}</small>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5">{member.designation ?? '—'}</td>
                   <td className="px-5 py-3.5">
