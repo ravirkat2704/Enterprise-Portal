@@ -177,6 +177,8 @@ export async function sendSmtpMessage(
 
 function buildBrandedEmailHtml(content: string): string {
   const year = new Date().getFullYear()
+  const appUrl = getEnv().EMAIL_APP_URL.replace(/\/+$/, '')
+  const safeAppUrl = escapeHtml(appUrl)
   const contentWithStyledLinks = content.replace(
     /<a\b([^>]*)>/gi,
     (_tag, attributes: string) => {
@@ -206,6 +208,7 @@ function buildBrandedEmailHtml(content: string): string {
           <tr>
             <td style="border-top:1px solid #e2e8f0;padding:16px 26px;background:#f8fafc;color:#64748b;font-size:11px;line-height:1.5">
               <p style="margin:0">This is an automated message from ${BRAND_NAME}.</p>
+              <p style="margin:8px 0 0"><a href="${safeAppUrl}" style="color:#1d4ed8;font-weight:700;text-decoration:underline">Open Enterprise Project</a></p>
               <p style="margin:4px 0 0">© ${year} Enterprise Project</p>
             </td>
           </tr>
