@@ -7,6 +7,7 @@ import {
   Check,
   Clock,
   Download,
+  LockKeyhole,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -195,6 +196,10 @@ export function CommandShell<T extends string>({
   )
   const [isResizing, setIsResizing] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
+  const readOnly = user?.accountStatus === 'restricted' || user?.membershipStatus === 'restricted'
+  const restrictionMessage = user?.accountStatus === 'restricted'
+    ? 'Your account is restricted. You can view the dashboard, but actions are locked.'
+    : 'Your organization access is restricted. You can view this workspace, but actions are locked.'
 
   const effectiveRailWidth = adjustableSidebar ? (railCollapsed ? 72 : railWidth) : 256
 
@@ -237,6 +242,7 @@ export function CommandShell<T extends string>({
   const unreadCount = notifications.filter((n) => !n.readAt).length
 
   async function markRead(notificationId: string) {
+    if (readOnly) return
     try {
       await workspaceService.markNotificationRead(notificationId)
       setNotifications((prev) =>
@@ -250,6 +256,7 @@ export function CommandShell<T extends string>({
   }
 
   async function markAllRead() {
+    if (readOnly) return
     try {
       await workspaceService.markAllNotificationsRead()
       const readAt = new Date().toISOString()
@@ -261,6 +268,7 @@ export function CommandShell<T extends string>({
   }
 
   async function updateNotificationPreference(key: keyof NotificationPreferences, enabled: boolean) {
+    if (readOnly) return
     const previous = notificationPreferences
     const next = { ...previous, [key]: enabled }
     setNotificationPreferences(next)
@@ -275,7 +283,7 @@ export function CommandShell<T extends string>({
   }
 
   function openNotification(item: NotificationRecord) {
-    if (!item.readAt) void markRead(item.id)
+    if (!readOnly && !item.readAt) void markRead(item.id)
     const kind = `${item.entityType ?? ''} ${item.type}`.toLowerCase()
     const keywords = kind.includes('review')
       ? ['review']
@@ -626,10 +634,11 @@ export function CommandShell<T extends string>({
             {secondaryAction && (
               <button
                 onClick={secondaryAction.onClick}
-                disabled={busy}
+                disabled={busy || readOnly}
+                title={readOnly ? 'Locked while your access is restricted' : secondaryAction.label}
                 className="sr-btn-glass hidden h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold sm:inline-flex disabled:opacity-60"
               >
-                {SecondaryIcon && <SecondaryIcon className="size-3.5 text-[#4f46e5]" />}
+                {readOnly ? <LockKeyhole className="size-3.5 text-[#4f46e5]" /> : SecondaryIcon && <SecondaryIcon className="size-3.5 text-[#4f46e5]" />}
                 {secondaryAction.label}
               </button>
             )}
@@ -637,9 +646,11 @@ export function CommandShell<T extends string>({
             {primaryAction && (
               <button
                 onClick={primaryAction.onClick}
+                disabled={readOnly}
+                title={readOnly ? 'Locked while your access is restricted' : primaryAction.label}
                 className="sr-btn-primary inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs sm:gap-1.5 sm:px-3.5"
               >
-                <PrimaryIcon className="size-3.5" />
+                {readOnly ? <LockKeyhole className="size-3.5" /> : <PrimaryIcon className="size-3.5" />}
                 <span className="hidden sm:inline">{primaryAction.label}</span>
                 <span className="sm:hidden">{primaryAction.mobileLabel ?? 'New'}</span>
               </button>
@@ -689,6 +700,8 @@ export function CommandShell<T extends string>({
                           <button
                             type="button"
                             onClick={() => void markAllRead()}
+                            disabled={readOnly}
+                            title={readOnly ? 'Locked while your access is restricted' : undefined}
                             className="rounded-lg px-2 py-1 text-[10px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff]"
                           >
                             Mark all read
@@ -697,11 +710,12 @@ export function CommandShell<T extends string>({
                         <button
                           type="button"
                           aria-label={notificationSettingsOpen ? 'Back to notifications' : 'Notification settings'}
-                          title={notificationSettingsOpen ? 'Back to notifications' : 'Notification settings'}
+                          title={readOnly ? 'Locked while your access is restricted' : notificationSettingsOpen ? 'Back to notifications' : 'Notification settings'}
                           onClick={() => setNotificationSettingsOpen((value) => !value)}
+                          disabled={readOnly}
                           className="grid size-7 place-items-center rounded-lg text-[#475569] hover:bg-[#eef2ff] hover:text-[#1d4ed8]"
                         >
-                          <Settings2 className="size-3.5" />
+                          {readOnly ? <LockKeyhole className="size-3.5" /> : <Settings2 className="size-3.5" />}
                         </button>
                       </div>
                     </div>
@@ -722,6 +736,7 @@ export function CommandShell<T extends string>({
                               type="checkbox"
                               checked={notificationPreferences[key]}
                               onChange={(event) => void updateNotificationPreference(key, event.target.checked)}
+                              disabled={readOnly}
                               className="size-3.5 accent-[#2563eb]"
                             />
                           </label>
@@ -770,6 +785,7 @@ export function CommandShell<T extends string>({
                                           <button
                                             type="button"
                                             onClick={(event) => { event.stopPropagation(); void markRead(item.id) }}
+                                            disabled={readOnly}
                                             title="Mark as read"
                                             aria-label="Mark notification as read"
                                             className="shrink-0 rounded p-0.5 text-[#4f46e5] hover:bg-white"
@@ -845,14 +861,25 @@ export function CommandShell<T extends string>({
         </header>
 
         <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8">
-          <motion.div
-            key={activeSection}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18, ease: 'easeOut' }}
-          >
-            {children}
-          </motion.div>
+          {readOnly && (
+            <div role="status" className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 shadow-sm">
+              <LockKeyhole className="mt-0.5 size-4 shrink-0 text-amber-700" />
+              <div>
+                <p className="text-xs font-bold">Restricted access · Read only</p>
+                <p className="mt-0.5 text-[11px] leading-4 text-amber-900">{restrictionMessage}</p>
+              </div>
+            </div>
+          )}
+          <div inert={readOnly} className={readOnly ? 'select-none opacity-70' : undefined}>
+            <motion.div
+              key={activeSection}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+            >
+              {children}
+            </motion.div>
+          </div>
         </main>
       </div>
 

@@ -16,6 +16,8 @@ export interface PublicAuthUserDto {
   lastName?: string
   email: string
   role: 'superadmin' | 'admin' | 'manager' | 'employee'
+  accountStatus?: 'active' | 'restricted' | 'blocked' | 'suspended' | 'deleted'
+  membershipStatus?: 'active' | 'restricted' | 'blocked' | 'removed'
   organizationId?: string
   membershipId?: string
   designation?: string
@@ -32,6 +34,8 @@ export function toPublicAuthUser(auth: AuthContext): PublicAuthUserDto {
     ...(auth.user?.lastName !== undefined ? { lastName: auth.user.lastName } : {}),
     email: auth.email,
     role: auth.role,
+    ...(auth.user?.accountStatus ? { accountStatus: auth.user.accountStatus } : {}),
+    ...(auth.membership?.status ? { membershipStatus: auth.membership.status } : {}),
     ...(auth.organizationId ? { organizationId: auth.organizationId } : {}),
     ...(auth.membership?._id ? { membershipId: auth.membership._id.toString() } : {}),
     ...(auth.membership?.designation ? { designation: auth.membership.designation } : {}),
@@ -55,11 +59,11 @@ export async function resolveAuthContextForUser(
   user: UserDocument,
   requestedOrgId?: string,
 ): Promise<AuthContext> {
-  if (user.accountStatus !== 'active' || user.deletedAt) {
+  if (user.accountStatus === 'blocked' || user.accountStatus === 'suspended' || user.deletedAt) {
     throw new AppError(
       403,
-      `Your account is currently ${user.accountStatus}. Contact your administrator.`,
-      'ACCOUNT_RESTRICTED',
+      `Your account is currently ${user.deletedAt ? 'deleted' : user.accountStatus}. Contact your administrator.`,
+      user.accountStatus === 'blocked' ? 'ACCOUNT_BLOCKED' : 'ACCOUNT_UNAVAILABLE',
     )
   }
 
@@ -90,8 +94,8 @@ export async function resolveAuthContextForUser(
     }
   }
 
-  const activeMemberships = memberships.filter((m) => m.status === 'active')
-  if (activeMemberships.length === 0) {
+  const availableMemberships = memberships.filter((m) => m.status === 'active' || m.status === 'restricted')
+  if (availableMemberships.length === 0) {
     throw new AppError(
       403,
       'Your organization access is currently restricted or blocked.',
@@ -99,9 +103,9 @@ export async function resolveAuthContextForUser(
     )
   }
 
-  let selected = activeMemberships[0]!
+  let selected = availableMemberships.find((m) => m.status === 'active') ?? availableMemberships[0]!
   if (requestedOrgId && mongoose.Types.ObjectId.isValid(requestedOrgId)) {
-    const matching = activeMemberships.find((m) => m.organizationId.toString() === requestedOrgId)
+    const matching = availableMemberships.find((m) => m.organizationId.toString() === requestedOrgId)
     if (matching) {
       selected = matching
     }
@@ -166,14 +170,20 @@ export async function requireAuth(
 
   try {
     const auth = await authenticateTokenString(token)
+    const isReadOnly = auth.user?.accountStatus === 'restricted' || auth.membership?.status === 'restricted'
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())
+    if (isReadOnly && isMutation) {
+      throw new AppError(403, 'This account has read-only access while restricted.', 'READ_ONLY_ACCESS')
+    }
     request.auth = auth
     next()
   } catch (error) {
-    clearAuthCookies(response)
     if (error instanceof AppError) {
+      if (error.code !== 'READ_ONLY_ACCESS') clearAuthCookies(response)
       response.status(error.statusCode).json({ message: error.message, code: error.code })
       return
     }
+    clearAuthCookies(response)
     response.status(401).json({ message: 'Your session is invalid. Please sign in again.' })
   }
 }

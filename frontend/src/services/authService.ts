@@ -16,6 +16,12 @@ function isAuthUser(value: unknown): value is AuthUser {
       value.role === 'manager' ||
       value.role === 'employee' ||
       value.role === 'superadmin') &&
+    (!('accountStatus' in value) ||
+      value.accountStatus === undefined ||
+      ['active', 'restricted', 'blocked', 'suspended', 'deleted'].includes(String(value.accountStatus))) &&
+    (!('membershipStatus' in value) ||
+      value.membershipStatus === undefined ||
+      ['active', 'restricted', 'blocked', 'removed'].includes(String(value.membershipStatus))) &&
     (!('organizationId' in value) ||
       value.organizationId === undefined ||
       value.organizationId === null ||

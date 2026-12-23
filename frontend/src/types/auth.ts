@@ -7,6 +7,8 @@ export interface AuthUser {
   lastName?: string
   email: string
   role: UserRole
+  accountStatus?: 'active' | 'restricted' | 'blocked' | 'suspended' | 'deleted'
+  membershipStatus?: 'active' | 'restricted' | 'blocked' | 'removed'
   organizationId?: string
   membershipId?: string
   designation?: string
