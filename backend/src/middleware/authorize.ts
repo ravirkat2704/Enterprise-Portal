@@ -119,7 +119,7 @@ export function requireOrganizationAccess(options: OrganizationAccessOptions = {
           : await MembershipModel.findOne({
               organizationId: organization._id,
               userId: auth.userId,
-              status: 'active',
+              status: { $in: ['active', 'restricted'] },
             })
 
       if (!membership) {
@@ -136,6 +136,11 @@ export function requireOrganizationAccess(options: OrganizationAccessOptions = {
           'You do not have permission to access this resource.',
           'FORBIDDEN',
         )
+      }
+
+      const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())
+      if (membership.status === 'restricted' && isMutation) {
+        throw new AppError(403, 'This organization membership has read-only access while restricted.', 'READ_ONLY_ACCESS')
       }
 
       request.orgContext = { organization, membership, isSuperadmin: false }
