@@ -67,14 +67,18 @@ export function AccountProfileCard({
   user,
   onUpdated,
   onNotice,
-  title = 'My Profile',
+  title = 'Account Profile',
   subtitle = 'Update your profile image, 10-digit phone number, and designation',
+  city: initialCity,
+  onSaveExtra,
 }: {
   user: AuthUser | null
   onUpdated: (user: AuthUser) => void
   onNotice: (message: string) => void
   title?: string
   subtitle?: string
+  city?: string
+  onSaveExtra?: (payload: { firstName: string; lastName: string; phone: string; city: string }) => Promise<void>
 }) {
   const initialFirst = user?.firstName ?? user?.fullName?.split(' ')[0] ?? ''
   const initialLast = user?.lastName ?? user?.fullName?.split(' ').slice(1).join(' ') ?? ''
@@ -82,7 +86,8 @@ export function AccountProfileCard({
   const [lastName, setLastName] = useState(initialLast)
   const [phone, setPhone] = useState((user?.phone ?? '').replace(/\D/g, '').slice(0, 10))
   const [designation, setDesignation] = useState(user?.designation ?? '')
-  const userSyncKey = `${user?.id ?? ''}|${user?.firstName ?? ''}|${user?.lastName ?? ''}|${user?.fullName ?? ''}|${user?.phone ?? ''}|${user?.designation ?? ''}|${user?.avatarUrl ?? ''}`
+  const [city, setCity] = useState(initialCity ?? '')
+  const userSyncKey = `${user?.id ?? ''}|${user?.firstName ?? ''}|${user?.lastName ?? ''}|${user?.fullName ?? ''}|${user?.phone ?? ''}|${user?.designation ?? ''}|${user?.avatarUrl ?? ''}|${initialCity ?? ''}`
   const [prevUserSyncKey, setPrevUserSyncKey] = useState(userSyncKey)
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl ?? '')
   const [busy, setBusy] = useState(false)
@@ -100,6 +105,7 @@ export function AccountProfileCard({
     setPhone((user?.phone ?? '').replace(/\D/g, '').slice(0, 10))
     setDesignation(user?.designation ?? '')
     setAvatarUrl(user?.avatarUrl ?? '')
+    setCity(initialCity ?? '')
   }
 
   const initials =
@@ -158,6 +164,14 @@ export function AccountProfileCard({
         designation: designation.trim(),
         avatarUrl,
       })
+      if (onSaveExtra) {
+        await onSaveExtra({
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone,
+          city: city.trim(),
+        })
+      }
       onUpdated(res.user)
       onNotice('Profile updated.')
     } catch (cause) {
@@ -269,6 +283,18 @@ export function AccountProfileCard({
               className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
             />
           </label>
+          {onSaveExtra && (
+            <label className="block text-[11px] font-semibold text-text sm:col-span-2">
+              City
+              <input
+                value={city}
+                onChange={(event) => setCity(event.target.value)}
+                maxLength={80}
+                placeholder="e.g. Anand"
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              />
+            </label>
+          )}
         </div>
 
         <button
