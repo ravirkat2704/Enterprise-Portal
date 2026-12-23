@@ -106,13 +106,26 @@ export async function sendSmtpMessage(
 ): Promise<void> {
   const delays = [0, 400, 1200]
   let lastError: unknown
+  const brandedMessage = {
+    ...message,
+    text: wrapEnterpriseEmailText(message.text),
+    html: wrapEnterpriseEmailHtml(message.html, message.subject),
+    attachments: [
+      {
+        filename: 'enterprise-logo.png',
+        content: ENTERPRISE_LOGO_PNG,
+        cid: 'enterprise-logo',
+        contentDisposition: 'inline' as const,
+      },
+    ],
+  }
 
   for (let attempt = 0; attempt < delays.length; attempt += 1) {
     if (delays[attempt]) {
       await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
     }
     try {
-      await mailer.sendMail(message)
+      await mailer.sendMail(brandedMessage)
       return
     } catch (error) {
       lastError = error
@@ -157,6 +170,110 @@ export async function verifySmtpConnection(): Promise<{
   } finally {
     mailer.close()
   }
+}
+
+const ENTERPRISE_LOGO_PNG = Buffer.from(
+  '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',
+  'base64',
+)
+
+function wrapEnterpriseEmailText(bodyText: string): string {
+  return [
+    'ENTERPRISE | Project & Team Management Platform',
+    'Plan · Assign · Collaborate · Deliver',
+    '------------------------------------------------------------',
+    '',
+    bodyText.trim(),
+    '',
+    '------------------------------------------------------------',
+    'Enterprise Project & Team Management Platform',
+    'support@enterprise-ptm.com | www.enterprise-ptm.com',
+  ].join('\n')
+}
+
+function wrapEnterpriseEmailHtml(bodyHtml: string, subject: string): string {
+  const safeSubject = escapeHtml(subject)
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${safeSubject}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f1f5f9;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 10px 25px rgba(15,23,42,0.08);">
+            <!-- Dark Navy Brand Header (Logo Usage Example) -->
+            <tr>
+              <td style="background:linear-gradient(135deg,#09152b 0%,#0f2347 100%);background-color:#09152b;padding:20px 26px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td valign="middle">
+                      <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                        <tr>
+                          <td valign="middle" style="padding-right:14px;">
+                            <img src="cid:enterprise-logo" alt="Enterprise" width="44" height="44" style="display:block;border:0;outline:none;" />
+                          </td>
+                          <td valign="middle" style="border-left:1px solid rgba(255,255,255,0.24);padding-left:14px;">
+                            <div style="font-size:21px;font-weight:800;line-height:1.15;color:#ffffff;letter-spacing:-0.02em;">Enterprise</div>
+                            <div style="font-size:11px;font-weight:500;line-height:1.35;color:#cbd5e1;margin-top:2px;">Project &amp; Team Management Platform</div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                    <td align="right" valign="middle" style="padding-left:12px;">
+                      <span style="display:inline-block;padding:5px 10px;border-radius:999px;background-color:rgba(59,130,246,0.18);border:1px solid rgba(96,165,250,0.35);font-size:10px;font-weight:700;letter-spacing:0.06em;color:#e0f2fe;text-transform:uppercase;white-space:nowrap;">
+                        Plan &middot; Assign &middot; Deliver
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Main Email Content -->
+            <tr>
+              <td style="padding:28px 26px;font-size:14px;line-height:1.65;color:#1e293b;">
+                ${bodyHtml}
+              </td>
+            </tr>
+
+            <!-- Brand Footer -->
+            <tr>
+              <td style="background-color:#09152b;padding:18px 26px;border-top:2px solid #2563eb;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td valign="middle">
+                      <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                        <tr>
+                          <td valign="middle" style="padding-right:10px;">
+                            <img src="cid:enterprise-logo" alt="Enterprise" width="28" height="28" style="display:block;border:0;outline:none;" />
+                          </td>
+                          <td valign="middle">
+                            <div style="font-size:12px;font-weight:700;color:#ffffff;">Enterprise Project &amp; Team Management Platform</div>
+                            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Plan &nbsp;|&nbsp; Assign &nbsp;|&nbsp; Collaborate &nbsp;|&nbsp; Deliver</div>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;color:#cbd5e1;">
+                      <span style="display:inline-block;margin-right:16px;">support@enterprise-ptm.com</span>
+                      <span style="display:inline-block;color:#60a5fa;">www.enterprise-ptm.com</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`
 }
 
 function escapeHtml(text: string): string {
