@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   Activity,
   ArrowUpRight,
@@ -27,6 +27,7 @@ import {
   Users,
 } from 'lucide-react'
 import {
+  CommandAvatar,
   CommandCard,
   CommandCheckingScreen,
   CommandDeniedScreen,
@@ -44,6 +45,7 @@ import {
 } from '../components/dashboard/DashboardCharts'
 import { subscribeToRealtime } from '../lib/realtime'
 import { PlatformWorkView } from '../components/dashboard/PlatformWorkView'
+import { UserProfilePreviewModal, type ProfileInspectTarget } from '../components/dashboard/UserProfilePreviewModal'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
 import { courseService } from '../services/courseService'
@@ -78,8 +80,6 @@ type Section =
 
 const navigation: { name: Section; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', group: 'Platform', icon: LayoutDashboard },
-  { name: 'Organizations', label: 'Organizations', shortLabel: 'Orgs', group: 'Platform', icon: Building2 },
-  { name: 'People & Access', label: 'Access & Directory', shortLabel: 'Access', group: 'Platform', icon: Users },
   { name: 'Projects & Tasks', label: 'Projects & Tasks', shortLabel: 'Work', group: 'Operations', icon: BriefcaseBusiness },
   { name: 'Hierarchy', label: 'Tenant Structure', shortLabel: 'Structure', group: 'Operations', icon: Network },
   { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', group: 'Operations', icon: Mail },
@@ -89,12 +89,13 @@ const navigation: { name: Section; label: string; shortLabel: string; group: str
   { name: 'Platform Settings', label: 'Platform Governance', shortLabel: 'Settings', group: 'Governance', icon: Settings2 },
 ]
 
-const primaryMobileTabs: Section[] = ['Overview', 'Organizations', 'Courses & Requests', 'Audit Log']
+const primaryMobileTabs: Section[] = ['Overview', 'Projects & Tasks', 'Courses & Requests', 'Audit Log']
 
 export default function SuperadminDashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [access, setAccess] = useState<'checking' | 'allowed' | 'denied'>('checking')
   const [section, setSection] = useState<Section>('Overview')
+  const [drillPanel, setDrillPanel] = useState<'organizations' | 'people' | 'active_accounts' | 'access_reviews' | null>(null)
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('All roles')
   const [orgFilter, setOrgFilter] = useState('All organizations')
@@ -722,6 +723,69 @@ export default function SuperadminDashboardPage() {
             organizations={organizations}
             people={people}
             pendingInvitesCount={pendingInvitesCount}
+            drillPanel={drillPanel}
+            onToggleDrillPanel={(panel) => {
+              if (panel === 'active_accounts') {
+                setStatusFilter('Active')
+              } else if (panel === 'access_reviews') {
+                setStatusFilter('Restricted')
+              } else if (panel === 'people') {
+                setStatusFilter('All statuses')
+              }
+              setDrillPanel((prev) => (prev === panel ? null : panel))
+            }}
+            drillContent={
+              drillPanel ? (
+                <div className="space-y-4 rounded-2xl border border-primary/25 bg-surface/80 p-4 shadow-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-mono-meta text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                        Nested Workspace View
+                      </p>
+                      <h3 className="text-sm font-semibold text-text">
+                        {drillPanel === 'organizations' && 'Organizations'}
+                        {drillPanel === 'people' && 'People & Access Directory'}
+                        {drillPanel === 'active_accounts' && 'Active Accounts'}
+                        {drillPanel === 'access_reviews' && 'Access Reviews'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDrillPanel(null)}
+                      className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {drillPanel === 'organizations' && (
+                    <OrganizationsView
+                      search={query}
+                      setSearch={setQuery}
+                      statusFilter={orgStatusFilter}
+                      setStatusFilter={setOrgStatusFilter}
+                      list={filteredOrgs}
+                      onToggleArchive={handleOrgToggleArchive}
+                      onNewOrg={() => setDialog('organization')}
+                    />
+                  )}
+                  {(drillPanel === 'people' || drillPanel === 'active_accounts' || drillPanel === 'access_reviews') && (
+                    <PeopleView
+                      search={query}
+                      setSearch={setQuery}
+                      role={roleFilter}
+                      setRole={setRoleFilter}
+                      org={orgFilter}
+                      setOrg={setOrgFilter}
+                      status={statusFilter}
+                      setStatus={setStatusFilter}
+                      organizations={organizations}
+                      list={filteredPeople}
+                      onAction={handleUserAccess}
+                    />
+                  )}
+                </div>
+              ) : null
+            }
             go={(next) => {
               setSection(next)
               setQuery('')
@@ -844,6 +908,9 @@ function OverviewView({
   organizations,
   people,
   pendingInvitesCount,
+  drillPanel,
+  onToggleDrillPanel,
+  drillContent,
   go,
   onOpenDialog,
 }: {
@@ -852,6 +919,9 @@ function OverviewView({
   organizations: OrganizationRecord[]
   people: PlatformUserRecord[]
   pendingInvitesCount: number
+  drillPanel: 'organizations' | 'people' | 'active_accounts' | 'access_reviews' | null
+  onToggleDrillPanel: (panel: 'organizations' | 'people' | 'active_accounts' | 'access_reviews') => void
+  drillContent: ReactNode
   go: (s: Section) => void
   onOpenDialog: (kind: 'organization' | 'invite' | 'plan') => void
 }) {
@@ -914,8 +984,8 @@ function OverviewView({
           icon={Building2}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
-          onClick={() => go('Organizations')}
-          actionLabel="View orgs"
+          onClick={() => onToggleDrillPanel('organizations')}
+          actionLabel={drillPanel === 'organizations' ? 'Hide orgs' : 'View orgs'}
         />
         <CommandMetricCard
           label="Total People"
@@ -924,8 +994,8 @@ function OverviewView({
           icon={Users}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
-          onClick={() => go('People & Access')}
-          actionLabel="View directory"
+          onClick={() => onToggleDrillPanel('people')}
+          actionLabel={drillPanel === 'people' ? 'Hide directory' : 'View directory'}
         />
         <CommandMetricCard
           label="Active Accounts"
@@ -935,8 +1005,8 @@ function OverviewView({
           accentClass="bg-[#e6f1eb] text-[#24593d] ring-emerald-400/30"
           barClass="bg-emerald-600"
           progressPercent={overview?.people ? Math.round(((overview.activeAccounts ?? 0) / overview.people) * 100) : undefined}
-          onClick={() => go('People & Access')}
-          actionLabel="View accounts"
+          onClick={() => onToggleDrillPanel('active_accounts')}
+          actionLabel={drillPanel === 'active_accounts' ? 'Hide accounts' : 'View accounts'}
         />
         <CommandMetricCard
           label="Access Reviews"
@@ -945,10 +1015,12 @@ function OverviewView({
           icon={Activity}
           accentClass="bg-[#f5eaea] text-[#7a2e2e] ring-rose-400/30"
           barClass="bg-rose-500"
-          onClick={() => go('People & Access')}
-          actionLabel="Review access"
+          onClick={() => onToggleDrillPanel('access_reviews')}
+          actionLabel={drillPanel === 'access_reviews' ? 'Hide reviews' : 'Review access'}
         />
       </div>
+
+      {drillContent}
 
       {/* 8/4 Column Chart Split */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -1239,8 +1311,11 @@ function PeopleView({
     action: 'restrict' | 'unrestrict' | 'block' | 'unblock' | 'delete',
   ) => void
 }) {
+  const [inspectPerson, setInspectPerson] = useState<ProfileInspectTarget | null>(null)
+
   return (
     <div className="space-y-4">
+      <UserProfilePreviewModal person={inspectPerson} onClose={() => setInspectPerson(null)} />
       <div className="flex flex-col gap-3">
         <SearchInput value={search} set={setSearch} placeholder="Search name, email, organization, designation…" />
         <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
@@ -1285,9 +1360,22 @@ function PeopleView({
           {list.map((p) => (
             <div key={p.id} className="space-y-3 p-4">
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <b className="block truncate text-sm text-text">{p.fullName}</b>
-                  <small className="block truncate text-[11px] text-muted">{p.email}</small>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <CommandAvatar
+                    name={p.fullName}
+                    onClick={() =>
+                      setInspectPerson({
+                        fullName: p.fullName,
+                        email: p.email,
+                        designation: p.designation,
+                        role: p.role,
+                      })
+                    }
+                  />
+                  <div className="min-w-0">
+                    <b className="block truncate text-sm text-text">{p.fullName}</b>
+                    <small className="block truncate text-[11px] text-muted">{p.email}</small>
+                  </div>
                 </div>
                 <CommandStatusPill value={p.accountStatus} />
               </div>
@@ -1355,8 +1443,23 @@ function PeopleView({
               {list.map((p) => (
                 <tr key={p.id} className="sr-table-row border-b border-border last:border-0">
                   <td className="px-5 py-3.5">
-                    <b className="block text-text">{p.fullName}</b>
-                    <small className="text-muted">{p.email}</small>
+                    <div className="flex items-center gap-2.5">
+                      <CommandAvatar
+                        name={p.fullName}
+                        onClick={() =>
+                          setInspectPerson({
+                            fullName: p.fullName,
+                            email: p.email,
+                            designation: p.designation,
+                            role: p.role,
+                          })
+                        }
+                      />
+                      <div>
+                        <b className="block text-text">{p.fullName}</b>
+                        <small className="text-muted">{p.email}</small>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5 capitalize">{p.role}</td>
                   <td className="px-5 py-3.5">{p.organizationName ?? 'Unassigned'}</td>

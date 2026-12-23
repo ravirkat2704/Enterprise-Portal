@@ -14,7 +14,6 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
-  Search,
   Settings2,
   ShieldAlert,
   ShieldCheck,
@@ -25,7 +24,9 @@ import { subscribeToRealtime } from '../../lib/realtime'
 import type { AuthUser } from '../../types/auth'
 import { workspaceService, type NotificationPreferences, type NotificationRecord } from '../../services/workspaceService'
 import { DecorativeRibbons } from '../DecorativeRibbons'
+import { EnterpriseLogoMark } from '../EnterpriseLogo'
 import { KpiSparkline } from './DashboardCharts'
+import { UserProfilePreviewModal } from './UserProfilePreviewModal'
 
 export type CommandNavItem<T extends string> = {
   name: T
@@ -125,7 +126,6 @@ export function CommandDeniedScreen({
 export function CommandShell<T extends string>({
   brandTitle,
   brandSubtitle,
-  brandIcon: BrandIcon,
   scopeBadge,
   scopeHint,
   scopeMeta,
@@ -149,7 +149,7 @@ export function CommandShell<T extends string>({
 }: {
   brandTitle: string
   brandSubtitle: string
-  brandIcon: LucideIcon
+  brandIcon?: LucideIcon
   scopeBadge: string
   scopeHint: string
   scopeMeta?: string
@@ -163,7 +163,7 @@ export function CommandShell<T extends string>({
   fallbackUserLabel: string
   roleLabel: string
   busy: boolean
-  onRefresh: () => void
+  onRefresh?: () => void
   primaryAction?: { label: string; mobileLabel?: string; onClick: () => void; icon?: LucideIcon }
   secondaryAction?: { label: string; onClick: () => void; icon?: LucideIcon }
   notice: string
@@ -175,9 +175,8 @@ export function CommandShell<T extends string>({
   children: ReactNode
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [commandOpen, setCommandOpen] = useState(false)
-  const [commandQuery, setCommandQuery] = useState('')
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const [selfPreviewOpen, setSelfPreviewOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationRecord[]>([])
   const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread'>('all')
@@ -212,14 +211,14 @@ export function CommandShell<T extends string>({
         .then((res) => {
           if (active) setNotifications(res.items ?? [])
         })
-        .catch(() => {})
+        .catch(() => { })
     }
     load(notificationFilter === 'unread')
     workspaceService.notificationPreferences()
       .then((result) => {
         if (active) setNotificationPreferences(result.preferences)
       })
-      .catch(() => {})
+      .catch(() => { })
     const unsubscribe = subscribeToRealtime({
       onNotification: () => {
         load(notificationFilter === 'unread')
@@ -236,7 +235,7 @@ export function CommandShell<T extends string>({
     workspaceService
       .notifications(unread)
       .then((res) => setNotifications(res.items ?? []))
-      .catch(() => {})
+      .catch(() => { })
   }
 
   const unreadCount = notifications.filter((n) => !n.readAt).length
@@ -289,13 +288,13 @@ export function CommandShell<T extends string>({
       ? ['review']
       : kind.includes('task')
         ? ['task']
-      : kind.includes('project')
-        ? ['project']
-        : kind.includes('course')
-          ? ['course']
-          : kind.includes('invitation') || kind.includes('member')
-            ? ['people', 'team', 'invitation']
-            : ['activity']
+        : kind.includes('project')
+          ? ['project']
+          : kind.includes('course')
+            ? ['course']
+            : kind.includes('invitation') || kind.includes('member')
+              ? ['people', 'team', 'invitation']
+              : ['activity']
     const destination = navItems.find((navItem) => {
       const searchable = `${String(navItem.name)} ${navItem.label ?? ''} ${navItem.shortLabel ?? ''}`.toLowerCase()
       return keywords.some((keyword) => searchable.includes(keyword))
@@ -374,16 +373,10 @@ export function CommandShell<T extends string>({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setCommandOpen((prev) => !prev)
-        return
-      }
       if (e.key === 'Escape') {
         setAccountMenuOpen(false)
         setDrawerOpen(false)
         setNotifOpen(false)
-        setCommandOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -406,8 +399,8 @@ export function CommandShell<T extends string>({
   const sidebarContent = (isCollapsed: boolean) => (
     <>
       <div className={'flex items-center ' + (isCollapsed ? 'flex-col gap-2.5' : 'gap-2.5 px-1')}>
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#2563eb] to-[#38bdf8] text-white shadow-[0_0_16px_rgba(37,99,235,0.4)]">
-          <BrandIcon className="size-4.5" />
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-[#071124]/90 shadow-[0_0_16px_rgba(37,99,235,0.35)]">
+          <EnterpriseLogoMark className="size-6.5" />
         </span>
         {!isCollapsed && (
           <div className="min-w-0 flex-1">
@@ -496,15 +489,22 @@ export function CommandShell<T extends string>({
             (isCollapsed ? 'flex-col gap-2' : 'gap-2.5')
           }
         >
-          <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
-          {!isCollapsed && (
-            <div className="min-w-0 flex-1">
-              <b className="block truncate text-xs font-semibold text-white">
-                {user?.fullName || fallbackUserLabel}
-              </b>
-              <small className="block truncate text-[11px] text-sky-200/90">{user?.email}</small>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setSelfPreviewOpen(true)}
+            title="View profile details"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left transition hover:opacity-90"
+          >
+            <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
+            {!isCollapsed && (
+              <div className="min-w-0 flex-1">
+                <b className="block truncate text-xs font-semibold text-white">
+                  {user?.fullName || fallbackUserLabel}
+                </b>
+                <small className="block truncate text-[11px] text-sky-200/90">{user?.email}</small>
+              </div>
+            )}
+          </button>
           <button
             onClick={onSignOut}
             title="Sign out"
@@ -560,7 +560,7 @@ export function CommandShell<T extends string>({
             if (e.target === e.currentTarget) setDrawerOpen(false)
           }}
         >
-          <aside className="sr-rail flex h-full w-[268px] max-w-[85vw] flex-col overflow-hidden px-3 py-4">
+          <aside className="sr-rail flex h-full w-67 max-w-[85vw] flex-col overflow-hidden px-3 py-4">
             <div className="mb-2 flex shrink-0 items-center justify-between px-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300/80">Menu</span>
               <button
@@ -602,34 +602,21 @@ export function CommandShell<T extends string>({
 
           <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
             <LiveClock />
-            <button
-              type="button"
-              onClick={() => {
-                setCommandQuery('')
-                setCommandOpen(true)
-              }}
-              aria-label="Quick jump (Ctrl+K)"
-              className="sr-btn-glass hidden h-9 items-center gap-2 rounded-xl px-3 text-xs text-[#475569] md:inline-flex"
-            >
-              <Search className="size-3.5 text-[#60a5fa]" />
-              <span>Quick jump…</span>
-              <kbd className="rounded bg-[#eff6ff] px-1.5 py-0.5 font-mono-meta text-[10px] font-bold text-[#3b82f6]">
-                ⌘K
-              </kbd>
-            </button>
-
-            <button
-              onClick={() => {
-                onRefresh()
-    refreshNotifications(notificationFilter === 'unread')
-              }}
-              disabled={busy}
-              aria-label="Sync workspace data"
-              className="sr-btn-glass inline-flex size-9 items-center justify-center gap-1.5 rounded-xl p-0 text-xs font-semibold sm:w-auto sm:px-2.5 disabled:opacity-60"
-            >
-              <RefreshCw className={'size-3.5 text-[#3b82f6] ' + (busy ? 'animate-spin' : '')} />
-              <span className="hidden sm:inline">{busy ? 'Syncing…' : 'Sync'}</span>
-            </button>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={() => {
+                  onRefresh()
+                  refreshNotifications()
+                }}
+                disabled={busy}
+                aria-label="Refresh workspace data"
+                className="sr-btn-glass inline-flex size-9 items-center justify-center gap-1.5 rounded-xl p-0 text-xs font-semibold sm:w-auto sm:px-2.5 disabled:opacity-60"
+              >
+                <RefreshCw className={'size-3.5 text-[#3b82f6] ' + (busy ? 'animate-spin' : '')} />
+                <span className="hidden sm:inline">{busy ? 'Refreshing…' : 'Refresh'}</span>
+              </button>
+            )}
 
             {secondaryAction && (
               <button
@@ -833,27 +820,73 @@ export function CommandShell<T extends string>({
                   onClick={() => setAccountMenuOpen(false)}
                   className="fixed inset-0 z-20 cursor-default"
                 />
-                <div className="sr-popover fixed right-3 top-[68px] z-30 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl p-3.5 sm:absolute sm:right-0 sm:top-11">
-                  <div className="border-b border-[#dfe4f5] pb-3">
-                    <p className="truncate text-xs font-bold text-[#0f172a]">
-                      {user?.fullName || fallbackUserLabel}
-                    </p>
-                    <p className="mt-0.5 truncate text-[11px] text-[#475569]">{user?.email}</p>
-                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#3b82f6] to-[#60a5fa] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      <ShieldCheck className="size-3" />
-                      {roleLabel}
-                    </span>
+                <div className="sr-popover fixed right-3 top-[68px] z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl p-4 sm:absolute sm:right-0 sm:top-11">
+                  <div className="flex items-center gap-3 border-b border-[#dfe4f5] pb-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false)
+                        if (user) setSelfPreviewOpen(true)
+                      }}
+                      title="Click to view enlarged photo & details"
+                      className="shrink-0 rounded-full transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
+                    >
+                      {isSafeAvatarUrl(user?.avatarUrl) ? (
+                        <img
+                          src={user?.avatarUrl}
+                          alt={user?.fullName || fallbackUserLabel}
+                          className="size-12 rounded-full object-cover ring-2 ring-[#3b82f6]/35 shadow-sm"
+                        />
+                      ) : (
+                        <AvatarBadge name={user?.fullName || fallbackUserLabel} avatarUrl={user?.avatarUrl} />
+                      )}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-[#0f172a]">
+                        {user?.fullName || fallbackUserLabel}
+                      </p>
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#3b82f6] to-[#60a5fa] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                        <ShieldCheck className="size-3" />
+                        {roleLabel}
+                      </span>
+                    </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      setAccountMenuOpen(false)
-                      onSignOut()
-                    }}
-                    className="mt-2 flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                  >
-                    <LogOut className="size-3.5" />
-                    Sign out
-                  </button>
+                  <div className="space-y-1.5 border-b border-[#dfe4f5] py-2.5 text-[11px] text-[#475569]">
+                    <p className="truncate">
+                      <span className="font-semibold text-[#0f172a]">Email:</span> {user?.email || 'Not provided'}
+                    </p>
+                    <p className="truncate">
+                      <span className="font-semibold text-[#0f172a]">Mobile:</span> {user?.phone || 'Not provided'}
+                    </p>
+                    <p className="truncate">
+                      <span className="font-semibold text-[#0f172a]">Designation:</span> {user?.designation || 'Not specified'}
+                    </p>
+                  </div>
+                  <div className="mt-2.5 space-y-1">
+                    {user && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false)
+                          setSelfPreviewOpen(true)
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#eff6ff]"
+                      >
+                        <AvatarBadge name={user.fullName || fallbackUserLabel} avatarUrl={user.avatarUrl} />
+                        Enlarge photo & details
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setAccountMenuOpen(false)
+                        onSignOut()
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                    >
+                      <LogOut className="size-3.5" />
+                      Sign out
+                    </button>
+                  </div>
                 </div>
               </>
             )}
@@ -883,64 +916,18 @@ export function CommandShell<T extends string>({
         </main>
       </div>
 
-      {/* Quick-Jump Command Palette */}
-      {commandOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/50 p-4 pt-20 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setCommandOpen(false)
+      {selfPreviewOpen && user && (
+        <UserProfilePreviewModal
+          person={{
+            fullName: user.fullName || fallbackUserLabel,
+            email: user.email,
+            phone: user.phone,
+            designation: user.designation,
+            role: roleLabel || user.role,
+            avatarUrl: user.avatarUrl,
           }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Quick jump navigation"
-            className="sr-modal w-full max-w-md overflow-hidden rounded-2xl"
-          >
-            <div className="flex items-center gap-2.5 border-b border-[#dfe4f5] px-4 py-3">
-              <Search className="size-4 text-[#4f46e5]" />
-              <input
-                autoFocus
-                value={commandQuery}
-                onChange={(e) => setCommandQuery(e.target.value)}
-                placeholder="Jump to module…"
-                className="w-full bg-transparent text-sm text-[#0f172a] outline-none placeholder:text-[#64748b]"
-              />
-              <kbd className="rounded bg-[#eef2ff] px-1.5 py-0.5 font-mono-meta text-[10px] font-bold text-[#4f46e5]">
-                ESC
-              </kbd>
-            </div>
-            <div className="sr-scroll max-h-72 space-y-1 overflow-y-auto p-2">
-              {navItems
-                .filter((item) =>
-                  (item.label ?? item.name).toLowerCase().includes(commandQuery.trim().toLowerCase()),
-                )
-                .map(({ name, label, icon: Icon, badge }) => (
-                  <button
-                    key={name}
-                    onClick={() => {
-                      setCommandOpen(false)
-                      selectTab(name)
-                    }}
-                    className={
-                      'flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ' +
-                      (activeSection === name
-                        ? 'bg-gradient-to-r from-[#3b82f6] to-[#60a5fa] text-white'
-                        : 'text-[#0f172a] hover:bg-[#eff6ff]')
-                    }
-                  >
-                    <Icon className={'size-4 ' + (activeSection === name ? 'text-white' : 'text-[#60a5fa]')} />
-                    <span className="flex-1 truncate">{label ?? name}</span>
-                    {typeof badge === 'number' && badge > 0 && (
-                      <span className="rounded-full bg-[#fbbf24] px-2 py-0.5 text-[10px] font-bold text-[#0f172a]">
-                        {badge}
-                      </span>
-                    )}
-                  </button>
-                ))}
-            </div>
-          </section>
-        </div>
+          onClose={() => setSelfPreviewOpen(false)}
+        />
       )}
 
       {/* Floating Toast */}
@@ -1040,11 +1027,11 @@ export function CommandMetricCard({
       onKeyDown={
         onClick
           ? (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                onClick()
-              }
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onClick()
             }
+          }
           : undefined
       }
       role={onClick ? 'button' : undefined}
@@ -1236,7 +1223,27 @@ export function CommandEmptyBlock({ text }: { text: string }) {
   return <div className="p-10 text-center text-xs text-[#64748b]">{text}</div>
 }
 
-export function CommandAvatar({ name, avatarUrl }: { name: string; avatarUrl?: string }) {
+export function CommandAvatar({
+  name,
+  avatarUrl,
+  onClick,
+}: {
+  name: string
+  avatarUrl?: string
+  onClick?: () => void
+}) {
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        title={`View ${name}'s profile`}
+        className="shrink-0 rounded-full transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]"
+      >
+        <AvatarBadge name={name} avatarUrl={avatarUrl} />
+      </button>
+    )
+  }
   return <AvatarBadge name={name} avatarUrl={avatarUrl} />
 }
 

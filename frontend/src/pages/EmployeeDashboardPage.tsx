@@ -12,6 +12,7 @@ import {
   FileBarChart2,
   GraduationCap,
   LayoutDashboard,
+  MessagesSquare,
   Paperclip,
   Search,
   UserRound,
@@ -54,19 +55,18 @@ import {
 import type { AuthUser } from '../types/auth'
 import './SuperadminRevamp.css'
 
-type View = 'Courses' | 'Overview' | 'My tasks' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
+type View = 'Courses' | 'Overview' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
 
 const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
   { name: 'Courses', label: 'Course Catalog', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
   { name: 'Overview', label: 'Workspace Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'My tasks', label: 'Assigned Tasks', shortLabel: 'Tasks', group: 'Workspace', icon: ClipboardList },
   { name: 'My projects', label: 'Active Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
   { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
   { name: 'Reports', label: 'Work Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
   { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
-const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My tasks', 'My projects']
+const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My projects', 'Activity']
 
 export default function EmployeeDashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null)
@@ -79,6 +79,7 @@ export default function EmployeeDashboardPage() {
   const [profile, setProfile] = useState<EmployeeProfile | null>(null)
   const [query, setQuery] = useState('')
   const [taskFocus, setTaskFocus] = useState<'all' | 'open' | 'priority' | 'review' | 'completed'>('all')
+  const [nestedOpen, setNestedOpen] = useState(false)
   const [selected, setSelected] = useState<TaskRecord | null>(null)
   const [discussionProject, setDiscussionProject] = useState<ProjectRecord | null>(null)
   const [comment, setComment] = useState('')
@@ -184,7 +185,7 @@ export default function EmployeeDashboardPage() {
       if (item.entityType === 'task') {
         const task = tasks.find((candidate) => candidate.id === item.entityId)
         if (task) {
-          setView('My tasks')
+          setView('Overview')
           setSelected(task)
         }
       } else if (item.entityType === 'project') {
@@ -333,26 +334,6 @@ export default function EmployeeDashboardPage() {
     }
   }
 
-  async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    setBusy(true)
-    try {
-      const res = await workspaceService.updateEmployeeProfile({
-        firstName: String(form.get('firstName') || '').trim(),
-        lastName: String(form.get('lastName') || '').trim(),
-        phone: String(form.get('phone') || '').trim() || undefined,
-        city: String(form.get('city') || '').trim() || undefined,
-      })
-      setProfile(res.profile)
-      showNotice('Profile saved.')
-    } catch (cause) {
-      showNotice(cause instanceof Error ? cause.message : 'Could not update profile.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function signOut() {
     try {
       await authService.logout()
@@ -379,10 +360,7 @@ export default function EmployeeDashboardPage() {
   }
 
   const activeCount = tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled').length
-  const navItems = menu.filter((item) => user?.organizationId || item.name === 'Courses').map((item) => ({
-    ...item,
-    ...(item.name === 'My tasks' ? { badge: activeCount } : {}),
-  }))
+  const navItems = menu.filter((item) => user?.organizationId || item.name === 'Courses')
 
   return (
     <>
@@ -407,11 +385,6 @@ export default function EmployeeDashboardPage() {
         roleLabel="Employee"
         busy={busy}
         onRefresh={() => void (user?.organizationId ? loadWorkspace(true) : loadCourses(true))}
-        secondaryAction={user?.organizationId ? {
-          label: 'Export my tasks',
-          icon: FileBarChart2,
-          onClick: () => void handleExport('CSV'),
-        } : undefined}
         notice={notice}
         onDismissNotice={() => setNotice('')}
         onSignOut={() => void signOut()}
@@ -432,7 +405,11 @@ export default function EmployeeDashboardPage() {
           {
             label: 'My Tasks',
             icon: ClipboardList,
-            onClick: () => setView('My tasks'),
+            onClick: () => {
+              setTaskFocus('open')
+              setNestedOpen(true)
+              setView('Overview')
+            },
           },
           ] : []),
         ]}
@@ -450,22 +427,15 @@ export default function EmployeeDashboardPage() {
           <Overview
             user={user}
             tasks={tasks}
-            projectName={projectName}
-            go={(next, focus = 'all') => {
-              setTaskFocus(focus)
-              setView(next)
-            }}
-            openTask={setSelected}
-          />
-        )}
-        {view === 'My tasks' && (
-          <MyTasks
-            tasks={filteredTasks}
-            taskFocus={taskFocus}
-            setTaskFocus={setTaskFocus}
+            filteredTasks={filteredTasks}
             projectName={projectName}
             search={query}
             setSearch={setQuery}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
+            nestedOpen={nestedOpen}
+            setNestedOpen={setNestedOpen}
+            go={setView}
             openTask={setSelected}
             nextAction={nextAction}
             update={changeStatus}
@@ -477,16 +447,23 @@ export default function EmployeeDashboardPage() {
           <Reports metrics={metrics} tasks={tasks} onExport={handleExport} />
         )}
         {view === 'My profile' && (
-          <div className="space-y-5">
-            <AccountProfileCard
-              user={user}
-              onUpdated={setUser}
-              onNotice={showNotice}
-              title="Profile Photo & Account"
-              subtitle="Upload your profile image, 10-digit phone number, and designation"
-            />
-            <MyProfile profile={profile} user={user} busy={busy} onSave={handleSaveProfile} />
-          </div>
+          <AccountProfileCard
+            user={user}
+            onUpdated={setUser}
+            onNotice={showNotice}
+            title="Account Profile"
+            subtitle="Manage your profile photo, contact number, designation, and city in one place"
+            city={profile?.city ?? ''}
+            onSaveExtra={async (payload) => {
+              const res = await workspaceService.updateEmployeeProfile({
+                firstName: payload.firstName,
+                lastName: payload.lastName,
+                phone: payload.phone || undefined,
+                city: payload.city || undefined,
+              })
+              setProfile(res.profile)
+            }}
+          />
         )}
       </CommandShell>
 
@@ -512,9 +489,27 @@ export default function EmployeeDashboardPage() {
         <ProjectDiscussionPanel
           projectId={discussionProject.id}
           projectName={discussionProject.name}
+          projects={projects}
+          onSelectProject={(id) => {
+            const found = projects.find((p) => p.id === id)
+            if (found) setDiscussionProject(found)
+          }}
+          scopeNote="Your department & project team · Manager & Admin"
           currentUser={user}
           onClose={() => setDiscussionProject(null)}
         />
+      )}
+      {user?.organizationId && projects.length > 0 && !discussionProject && (
+        <button
+          type="button"
+          onClick={() => setDiscussionProject(projects[0]!)}
+          aria-label="Open live team chat"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#09152b] via-[#1d4ed8] to-[#2563eb] px-4 py-3 text-xs font-bold text-white shadow-[0_12px_30px_-6px_rgba(37,99,235,0.55)] ring-2 ring-white/80 transition hover:-translate-y-0.5 sm:bottom-6 sm:right-6"
+        >
+          <MessagesSquare className="size-4 text-sky-200" />
+          <span className="hidden sm:inline">Live Team Chat</span>
+          <span className="sm:hidden">Chat</span>
+        </button>
       )}
     </>
   )
@@ -719,17 +714,44 @@ function CoursesView({
 function Overview({
   user,
   tasks,
+  filteredTasks,
   projectName,
+  search,
+  setSearch,
+  taskFocus,
+  setTaskFocus,
+  nestedOpen,
+  setNestedOpen,
   go,
   openTask,
+  nextAction,
+  update,
 }: {
   user: AuthUser | null
   tasks: TaskRecord[]
+  filteredTasks: TaskRecord[]
   projectName: (id: string) => string
-  go: (view: View, focus?: 'all' | 'open' | 'priority' | 'review' | 'completed') => void
+  search: string
+  setSearch: (value: string) => void
+  taskFocus: 'all' | 'open' | 'priority' | 'review' | 'completed'
+  setTaskFocus: (value: 'all' | 'open' | 'priority' | 'review' | 'completed') => void
+  nestedOpen: boolean
+  setNestedOpen: (value: boolean) => void
+  go: (view: View) => void
   openTask: (task: TaskRecord) => void
+  nextAction: (task: TaskRecord) => TaskStatus | null
+  update: (task: TaskRecord, status: TaskStatus) => void
 }) {
   const active = tasks.filter((task) => task.status !== 'completed' && task.status !== 'cancelled')
+  const toggleFocus = (focus: 'open' | 'priority' | 'review' | 'completed') => {
+    if (nestedOpen && taskFocus === focus) {
+      setNestedOpen(false)
+      return
+    }
+    setTaskFocus(focus)
+    setNestedOpen(true)
+  }
+
   return (
     <div className="space-y-6">
       <section className="sr-hero-banner pb-6">
@@ -749,11 +771,11 @@ function Overview({
           </div>
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => go('My tasks')}
+              onClick={() => toggleFocus('open')}
               className="sr-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs"
             >
               <ClipboardList className="size-3.5" />
-              Open my board
+              {nestedOpen ? 'Hide task board' : 'Open my board'}
             </button>
             <button
               onClick={() => go('Reports')}
@@ -774,8 +796,8 @@ function Overview({
           icon={ClipboardList}
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
-          onClick={() => go('My tasks', 'open')}
-          actionLabel="View open"
+          onClick={() => toggleFocus('open')}
+          actionLabel={nestedOpen && taskFocus === 'open' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="Priority work"
@@ -784,8 +806,8 @@ function Overview({
           icon={CalendarDays}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
-          onClick={() => go('My tasks', 'priority')}
-          actionLabel="View priority"
+          onClick={() => toggleFocus('priority')}
+          actionLabel={nestedOpen && taskFocus === 'priority' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="In review"
@@ -794,8 +816,8 @@ function Overview({
           icon={Check}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
-          onClick={() => go('My tasks', 'review')}
-          actionLabel="View review"
+          onClick={() => toggleFocus('review')}
+          actionLabel={nestedOpen && taskFocus === 'review' ? 'Hide' : 'Open here'}
         />
         <CommandMetricCard
           label="Completed"
@@ -804,10 +826,39 @@ function Overview({
           icon={Activity}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
-          onClick={() => go('My tasks', 'completed')}
-          actionLabel="View history"
+          onClick={() => toggleFocus('completed')}
+          actionLabel={nestedOpen && taskFocus === 'completed' ? 'Hide' : 'Open here'}
         />
       </div>
+
+      {nestedOpen && (
+        <CommandCard
+          title="Assigned Tasks"
+          subtitle="Nested task workspace — click any task card to submit work or view history"
+          action={
+            <button
+              type="button"
+              onClick={() => setNestedOpen(false)}
+              className="sr-btn-glass rounded-xl px-3 py-1.5 text-xs font-semibold text-text"
+            >
+              Close
+            </button>
+          }
+          padded
+        >
+          <MyTasks
+            tasks={filteredTasks}
+            taskFocus={taskFocus}
+            setTaskFocus={setTaskFocus}
+            projectName={projectName}
+            search={search}
+            setSearch={setSearch}
+            openTask={openTask}
+            nextAction={nextAction}
+            update={update}
+          />
+        </CommandCard>
+      )}
 
       {/* 8/4 Chart Split */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -846,7 +897,7 @@ function Overview({
           subtitle="Your next assigned items"
           action={
             <button
-              onClick={() => go('My tasks')}
+              onClick={() => toggleFocus('open')}
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-soft"
             >
               Open board <ArrowRight className="size-3.5" />
@@ -996,20 +1047,36 @@ function MyProjects({ projects, tasks, onDiscuss }: { projects: ProjectRecord[];
       {projects.map((p) => {
         const list = tasks.filter((t) => t.projectId === p.id && t.status !== 'cancelled')
         const done = list.filter((t) => t.status === 'completed').length
+        const open = list.length - done
         const progress = list.length ? Math.round((done / list.length) * 100) : 0
         return (
-          <CommandCard key={p.id} title={p.name} subtitle="Project with your assigned work" padded>
-            <p className="flex items-center justify-between text-[11px] text-muted">
-              <span>Your task completion</span>
-              <b className="text-sm text-text">{progress}%</b>
-            </p>
-            <div className="mt-2.5">
-              <CommandProgressBar percent={progress} heightClass="h-1.5" />
+          <CommandCard key={p.id} title={p.name} subtitle="Assigned project workspace" padded>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-muted">Your task completion</span>
+              <b className="font-bold text-[#1d4ed8] tabular-nums">{progress}%</b>
             </div>
-            <p className="mt-3 text-[10px] text-muted">
-              {list.length} assigned tasks · {list.length - done} open
-            </p>
-            <button type="button" onClick={() => onDiscuss(p)} className="sr-btn-glass mt-3 inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold">Discuss with project team</button>
+            <div className="mt-2.5">
+              <CommandProgressBar percent={progress} heightClass="h-2" />
+            </div>
+            <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="rounded-full bg-[#eff6ff] px-2.5 py-0.5 font-semibold text-[#1d4ed8] tabular-nums">
+                {list.length} assigned
+              </span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700 tabular-nums">
+                {open} open
+              </span>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700 tabular-nums">
+                {done} done
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onDiscuss(p)}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#bfdbfe] bg-[#eff6ff]/80 px-3.5 py-2.5 text-xs font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+            >
+              <MessagesSquare className="size-4" />
+              Open Team Discussion
+            </button>
           </CommandCard>
         )
       })}
@@ -1088,76 +1155,7 @@ function Reports({
   )
 }
 
-function MyProfile({
-  profile,
-  user,
-  busy,
-  onSave,
-}: {
-  profile: EmployeeProfile | null
-  user: AuthUser | null
-  busy: boolean
-  onSave: (e: FormEvent<HTMLFormElement>) => void
-}) {
-  return (
-    <CommandCard title="My Profile" subtitle="Manage your contact information" padded>
-      <form
-        key={`${profile?.firstName ?? ''}-${profile?.lastName ?? ''}-${profile?.phone ?? ''}-${profile?.city ?? ''}`}
-        onSubmit={onSave}
-        className="space-y-4"
-      >
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <label className="text-[11px] font-semibold text-text">
-            First name
-            <input
-              name="firstName"
-              defaultValue={profile?.firstName ?? user?.fullName?.split(' ')[0] ?? ''}
-              required
-              className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
-            />
-          </label>
-          <label className="text-[11px] font-semibold text-text">
-            Last name
-            <input
-              name="lastName"
-              defaultValue={profile?.lastName ?? ''}
-              className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
-            />
-          </label>
-          <label className="text-[11px] font-semibold text-text">
-            Phone (10 digits only)
-            <input
-              name="phone"
-              defaultValue={(profile?.phone ?? '').replace(/\D/g, '').slice(0, 10)}
-              inputMode="numeric"
-              maxLength={10}
-              pattern="\d{10}"
-              title="Enter a 10-digit phone number"
-              onInput={(event) => {
-                event.currentTarget.value = event.currentTarget.value.replace(/\D/g, '').slice(0, 10)
-              }}
-              className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs tabular-nums"
-            />
-          </label>
-          <label className="text-[11px] font-semibold text-text">
-            City
-            <input
-              name="city"
-              defaultValue={profile?.city ?? ''}
-              className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
-            />
-          </label>
-        </div>
-        <button
-          disabled={busy}
-          className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
-        >
-          {busy ? 'Saving…' : 'Save profile'}
-        </button>
-      </form>
-    </CommandCard>
-  )
-}
+
 
 function TaskDialog({
   task,

@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowUpRight,
   Ban,
@@ -13,7 +13,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Mail,
-  MessageCircle,
+  MessagesSquare,
   Network,
   Paperclip,
   Plus,
@@ -25,6 +25,7 @@ import {
   Users,
 } from 'lucide-react'
 import {
+  CommandAvatar,
   CommandCard,
   CommandCheckingScreen,
   CommandDeniedScreen,
@@ -43,6 +44,7 @@ import {
 } from '../components/dashboard/DashboardCharts'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { AccountProfileCard } from '../components/dashboard/AccountProfileCard'
+import { UserProfilePreviewModal, type ProfileInspectTarget } from '../components/dashboard/UserProfilePreviewModal'
 import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel'
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
@@ -82,9 +84,6 @@ type AdminSection =
 
 const adminNav: { name: AdminSection; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
   { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'Projects', label: 'Project Portfolio', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
-  { name: 'Tasks', label: 'Task Management', shortLabel: 'Tasks', group: 'Workspace', icon: ClipboardList },
-  { name: 'People', label: 'Workforce Directory', shortLabel: 'Workforce', group: 'People & Access', icon: Users },
   { name: 'Departments & Teams', label: 'Departments & Teams', shortLabel: 'Teams', group: 'People & Access', icon: Network },
   { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', group: 'People & Access', icon: Mail },
   { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', group: 'People & Access', icon: GraduationCap },
@@ -93,12 +92,13 @@ const adminNav: { name: AdminSection; label: string; shortLabel: string; group: 
   { name: 'Organization Settings', label: 'Organization Profile', shortLabel: 'Settings', group: 'Insights & Settings', icon: Settings2 },
 ]
 
-const primaryMobileTabs: AdminSection[] = ['Overview', 'People', 'Tasks', 'Course requests']
+const primaryMobileTabs: AdminSection[] = ['Overview', 'Departments & Teams', 'Course requests', 'Reports']
 
 export default function AdminDashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [access, setAccess] = useState<'checking' | 'allowed' | 'denied'>('checking')
   const [section, setSection] = useState<AdminSection>('Overview')
+  const [drillPanel, setDrillPanel] = useState<'people' | 'managers' | 'projects' | 'tasks' | null>(null)
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('All roles')
   const [dialog, setDialog] = useState<'invite' | 'department' | 'team' | 'project' | 'domains' | 'task' | null>(null)
@@ -633,11 +633,84 @@ export default function AdminDashboardPage() {
             activity={activity}
             taskMetrics={taskMetrics}
             invitations={invitations}
+            drillPanel={drillPanel}
             go={setSection}
-            onFilterManagers={() => {
-              setRoleFilter('manager')
-              setSection('People')
+            onToggleDrillPanel={(panel) => {
+              if (panel === 'managers') {
+                setRoleFilter('Manager')
+              } else if (panel === 'people') {
+                setRoleFilter('All roles')
+              }
+              setDrillPanel((prev) => (prev === panel ? null : panel))
             }}
+            drillContent={
+              drillPanel ? (
+                <div className="space-y-4 rounded-2xl border border-primary/25 bg-surface/80 p-4 shadow-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-mono-meta text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                        Nested Workspace View
+                      </p>
+                      <h3 className="text-sm font-semibold text-text">
+                        {drillPanel === 'people' && 'Workforce Directory'}
+                        {drillPanel === 'managers' && 'Active Managers'}
+                        {drillPanel === 'projects' && 'Project Portfolio'}
+                        {drillPanel === 'tasks' && 'Task Management'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDrillPanel(null)}
+                      className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {(drillPanel === 'people' || drillPanel === 'managers') && (
+                    <Members
+                      query={query}
+                      setQuery={setQuery}
+                      role={roleFilter}
+                      setRole={setRoleFilter}
+                      members={filteredMembers}
+                      onAccess={handleMemberAccess}
+                      onInvite={() => setDialog('invite')}
+                      onEditDomains={(member) => { setEditingManager(member); setDialog('domains') }}
+                    />
+                  )}
+                  {drillPanel === 'projects' && (
+                    <Projects
+                      projects={projects}
+                      members={members}
+                      onCreateProject={() => setDialog('project')}
+                      onOpenDocuments={setDocumentsProject}
+                      onOpenDiscussion={setDiscussionProject}
+                    />
+                  )}
+                  {drillPanel === 'tasks' && (
+                    <AdminTaskManagement
+                      tasks={tasks}
+                      projects={projects}
+                      members={members}
+                      onOpen={(task) => setSelectedTaskId(task.id)}
+                      onCreate={() => setDialog('task')}
+                      onMoveTask={async (task, target) => {
+                        setBusy(true)
+                        try {
+                          await workspaceService.transitionTaskStatus(task.id, target)
+                          showNotice(`Moved "${task.title}" to ${target.replaceAll('_', ' ')}.`)
+                          if (orgId) await loadOrganization(orgId, false)
+                        } catch (cause) {
+                          showNotice(cause instanceof Error ? cause.message : 'Could not update task status.')
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+              ) : null
+            }
             onOpenDialog={setDialog}
           />
         )}
@@ -790,8 +863,10 @@ function AdminOverview({
   activity,
   taskMetrics,
   invitations,
+  drillPanel,
   go,
-  onFilterManagers,
+  onToggleDrillPanel,
+  drillContent,
   onOpenDialog,
 }: {
   orgName: string
@@ -801,8 +876,10 @@ function AdminOverview({
   activity: ActivityItem[]
   taskMetrics: TaskMetrics | null
   invitations: OrgInvitation[]
+  drillPanel: 'people' | 'managers' | 'projects' | 'tasks' | null
   go: (section: AdminSection) => void
-  onFilterManagers: () => void
+  onToggleDrillPanel: (panel: 'people' | 'managers' | 'projects' | 'tasks') => void
+  drillContent: ReactNode
   onOpenDialog: (kind: 'invite' | 'department' | 'team' | 'project') => void
 }) {
   const managerCount = members.filter((m) => m.role === 'manager').length
@@ -855,8 +932,8 @@ function AdminOverview({
           accentClass="bg-primary-soft text-primary ring-teal-400/30"
           barClass="bg-[#0284c7]"
           progressPercent={members.length ? Math.round((members.filter((m) => m.status === 'active').length / members.length) * 100) : undefined}
-          onClick={() => go('People')}
-          actionLabel="View workforce"
+          onClick={() => onToggleDrillPanel('people')}
+          actionLabel={drillPanel === 'people' ? 'Hide workforce' : 'View workforce'}
         />
         <CommandMetricCard
           label="Managers"
@@ -865,8 +942,8 @@ function AdminOverview({
           icon={ShieldCheck}
           accentClass="bg-bg text-text ring-indigo-400/30"
           barClass="bg-indigo-600"
-          onClick={onFilterManagers}
-          actionLabel="View managers"
+          onClick={() => onToggleDrillPanel('managers')}
+          actionLabel={drillPanel === 'managers' ? 'Hide managers' : 'View managers'}
         />
         <CommandMetricCard
           label="Active projects"
@@ -875,8 +952,8 @@ function AdminOverview({
           icon={BriefcaseBusiness}
           accentClass="bg-emerald-400/15 text-emerald-300 ring-emerald-400/30"
           barClass="bg-emerald-600"
-          onClick={() => go('Projects')}
-          actionLabel="View projects"
+          onClick={() => onToggleDrillPanel('projects')}
+          actionLabel={drillPanel === 'projects' ? 'Hide projects' : 'View projects'}
         />
         <CommandMetricCard
           label="Open tasks"
@@ -885,10 +962,12 @@ function AdminOverview({
           icon={CalendarClock}
           accentClass="bg-amber-400/15 text-amber-300 ring-amber-400/30"
           barClass="bg-amber-500"
-          onClick={() => go('Tasks')}
-          actionLabel="Open board"
+          onClick={() => onToggleDrillPanel('tasks')}
+          actionLabel={drillPanel === 'tasks' ? 'Hide board' : 'Open board'}
         />
       </div>
+
+      {drillContent}
 
       {/* 8/4 Chart Split */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -925,10 +1004,10 @@ function AdminOverview({
           subtitle="Derived from task completion"
           action={
             <button
-              onClick={() => go('Projects')}
+              onClick={() => onToggleDrillPanel('projects')}
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary-soft"
             >
-              View projects <ArrowUpRight className="size-3.5" />
+              {drillPanel === 'projects' ? 'Hide projects' : 'View projects'} <ArrowUpRight className="size-3.5" />
             </button>
           }
         >
@@ -1023,7 +1102,7 @@ function AdminOverview({
           subtitle="Organization role counts"
           action={
             <button
-              onClick={() => go('People')}
+              onClick={() => onToggleDrillPanel('people')}
               className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-text transition hover:bg-bg"
             >
               Manage people <ArrowUpRight className="size-3.5" />
@@ -1067,8 +1146,11 @@ function Members({
   onInvite: () => void
   onEditDomains: (member: OrgMember) => void
 }) {
+  const [inspectPerson, setInspectPerson] = useState<ProfileInspectTarget | null>(null)
+
   return (
     <div className="space-y-4">
+      <UserProfilePreviewModal person={inspectPerson} onClose={() => setInspectPerson(null)} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
@@ -1106,9 +1188,23 @@ function Members({
           {members.map((member) => (
             <div key={member.membershipId} className="space-y-3 p-4">
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <b className="block truncate text-sm text-text">{member.fullName}</b>
-                  <small className="block truncate text-[11px] text-muted">{member.email}</small>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <CommandAvatar
+                    name={member.fullName}
+                    onClick={() =>
+                      setInspectPerson({
+                        fullName: member.fullName,
+                        email: member.email,
+                        phone: member.phone,
+                        designation: member.designation,
+                        role: member.role,
+                      })
+                    }
+                  />
+                  <div className="min-w-0">
+                    <b className="block truncate text-sm text-text">{member.fullName}</b>
+                    <small className="block truncate text-[11px] text-muted">{member.email}</small>
+                  </div>
                 </div>
                 <CommandStatusPill value={member.status} />
               </div>
@@ -1178,8 +1274,24 @@ function Members({
               {members.map((member) => (
                 <tr key={member.membershipId} className="sr-table-row border-b border-border last:border-0">
                   <td className="px-5 py-3.5">
-                    <b className="block text-text">{member.fullName}</b>
-                    <small className="text-muted">{member.email}</small>
+                    <div className="flex items-center gap-2.5">
+                      <CommandAvatar
+                        name={member.fullName}
+                        onClick={() =>
+                          setInspectPerson({
+                            fullName: member.fullName,
+                            email: member.email,
+                            phone: member.phone,
+                            designation: member.designation,
+                            role: member.role,
+                          })
+                        }
+                      />
+                      <div>
+                        <b className="block text-text">{member.fullName}</b>
+                        <small className="text-muted">{member.email}</small>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5 capitalize">{member.role}</td>
                   <td className="px-5 py-3.5">{member.departmentName ?? '—'}</td>
@@ -1341,8 +1453,12 @@ function Projects({
               >
                 <Paperclip className="size-3" /> Documents
               </button>
-              <button type="button" onClick={() => onOpenDiscussion(p)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[10px] font-semibold text-text hover:bg-slate-50">
-                <MessageCircle className="size-3" /> Discuss
+              <button
+                type="button"
+                onClick={() => onOpenDiscussion(p)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+              >
+                <MessagesSquare className="size-3" /> Discuss
               </button>
             </div>
           </div>
@@ -1393,8 +1509,12 @@ function Projects({
                   >
                     <Paperclip className="size-3" /> Docs
                   </button>
-                  <button type="button" onClick={() => onOpenDiscussion(p)} className="ml-2 inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold text-text hover:bg-slate-50">
-                    <MessageCircle className="size-3" /> Discuss
+                  <button
+                    type="button"
+                    onClick={() => onOpenDiscussion(p)}
+                    className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff]/80 px-2.5 py-1.5 text-[11px] font-semibold text-[#1d4ed8] transition hover:bg-[#dbeafe]"
+                  >
+                    <MessagesSquare className="size-3" /> Discuss
                   </button>
                 </td>
               </tr>
