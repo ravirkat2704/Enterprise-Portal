@@ -2,10 +2,6 @@ import nodemailer, { type Transporter } from 'nodemailer'
 import { getEnv } from './env.js'
 import { logger } from './logger.js'
 import { AppError } from '../utils/errors.js'
-import { getEnterpriseLogoPng } from '../utils/brandLogoPng.js'
-
-const BRAND_LOGO_CID = 'enterprise-platform-logo@enterprise-project'
-const BRAND_NAME = 'Enterprise Project & Team Management Platform'
 
 export interface MailPayload {
   to: string
@@ -123,9 +119,11 @@ export async function sendSmtpMessage(
     text: wrapEnterpriseEmailText(message.text),
     html: wrapEnterpriseEmailHtml(message.html, message.subject),
     attachments: [
+      ...(message.attachments ?? []),
       {
         filename: 'enterprise-logo.png',
         content: ENTERPRISE_LOGO_PNG,
+        contentType: 'image/png',
         cid: 'enterprise-logo',
         contentDisposition: 'inline' as const,
       },

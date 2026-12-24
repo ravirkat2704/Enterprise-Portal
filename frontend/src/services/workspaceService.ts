@@ -218,10 +218,12 @@ export const workspaceService = {
     orgId: string,
     membershipId: string,
     input: {
+      fullName?: string
       role?: 'manager' | 'employee'
       designation?: string
       courseDomains?: CourseDomain[]
       departmentId?: string | null
+      teamId?: string | null
       managerMembershipId?: string | null
     },
   ) =>
@@ -251,6 +253,15 @@ export const workspaceService = {
       `/organizations/${encodeURIComponent(orgId)}/departments`,
       { method: 'POST', body: input },
     ),
+  updateDepartment: (
+    orgId: string,
+    departmentId: string,
+    input: { name?: string; description?: string; leadMembershipId?: string | null; status?: 'active' | 'archived' },
+  ) =>
+    apiRequest<{ department: DepartmentRecord }>(
+      `/organizations/${encodeURIComponent(orgId)}/departments/${encodeURIComponent(departmentId)}`,
+      { method: 'PATCH', body: input },
+    ),
   orgTeams: (orgId: string) =>
     apiRequest<{ items: TeamRecord[] }>(`/organizations/${encodeURIComponent(orgId)}/teams`),
   createTeam: (
@@ -261,6 +272,15 @@ export const workspaceService = {
       method: 'POST',
       body: input,
     }),
+  updateTeam: (
+    orgId: string,
+    teamId: string,
+    input: { name?: string; description?: string; departmentId?: string | null; leadMembershipId?: string | null; status?: 'active' | 'archived' },
+  ) =>
+    apiRequest<{ team: TeamRecord }>(
+      `/organizations/${encodeURIComponent(orgId)}/teams/${encodeURIComponent(teamId)}`,
+      { method: 'PATCH', body: input },
+    ),
   orgProjects: (orgId: string) =>
     apiRequest<{ items: ProjectRecord[]; pagination: PaginationMeta }>(
       `/organizations/${encodeURIComponent(orgId)}/projects?limit=100`,

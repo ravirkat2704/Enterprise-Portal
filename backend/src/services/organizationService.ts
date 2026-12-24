@@ -124,6 +124,7 @@ export async function updateOrganizationMember(
   organizationId: string,
   membershipId: string,
   input: {
+    fullName?: string
     role?: OrgRole
     designation?: string
     courseDomains?: import('../models/Course.js').CourseDomain[]
@@ -215,6 +216,20 @@ export async function updateOrganizationMember(
   if (input.courseDomains !== undefined) target.courseDomains = resultingRole === 'manager' ? input.courseDomains : []
   await target.save()
 
+  let updatedFullName: string | undefined
+  if (input.fullName !== undefined) {
+    const trimmed = input.fullName.trim()
+    const parts = trimmed.split(/\s+/).filter(Boolean)
+    const userDoc = await UserModel.findById(target.userId)
+    if (userDoc) {
+      userDoc.fullName = trimmed
+      userDoc.firstName = parts[0] || trimmed
+      userDoc.lastName = parts.slice(1).join(' ')
+      await userDoc.save()
+      updatedFullName = userDoc.fullName
+    }
+  }
+
   if (roleChanged) {
     await revokeAllUserSessions(target.userId, 'role_changed')
   }
@@ -234,6 +249,7 @@ export async function updateOrganizationMember(
 
   return {
     membershipId: target._id.toString(),
+    ...(updatedFullName ? { fullName: updatedFullName } : {}),
     role: target.role,
     designation: target.designation,
     courseDomains: target.courseDomains ?? [],

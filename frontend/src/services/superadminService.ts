@@ -83,6 +83,8 @@ export type PlatformHierarchyOrg = {
     email?: string
     role: 'admin' | 'manager' | 'employee'
     designation?: string
+    departmentId?: string
+    departmentName?: string
     managerMembershipId?: string
     status: string
   }>
@@ -219,6 +221,20 @@ export const superadminService = {
   deletePerson: (id: string) =>
     apiRequest<{ message: string }>(`/platform/users/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  updateUser: (
+    id: string,
+    input: {
+      fullName?: string
+      organizationId?: string | null
+      role?: 'admin' | 'manager' | 'employee'
+      designation?: string
+      departmentId?: string | null
+    },
+  ) =>
+    apiRequest<{ user: PlatformUserRecord }>(`/platform/users/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
     }),
   hierarchy: () =>
     apiRequest<{ organizations: PlatformHierarchyOrg[] }>('/platform/hierarchy'),

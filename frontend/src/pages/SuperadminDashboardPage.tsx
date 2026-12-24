@@ -18,6 +18,7 @@ import {
   Lock,
   Mail,
   Network,
+  Pencil,
   Plus,
   Search,
   Settings2,
@@ -104,6 +105,15 @@ export default function SuperadminDashboardPage() {
   const [inviteStatusFilter, setInviteStatusFilter] = useState<string>('all')
   const [auditScopeFilter, setAuditScopeFilter] = useState<'all' | 'platform' | 'organization'>('all')
   const [dialog, setDialog] = useState<'organization' | 'invite' | 'plan' | null>(null)
+  const [editingOrg, setEditingOrg] = useState<OrganizationRecord | null>(null)
+  const [editingPerson, setEditingPerson] = useState<{
+    id: string
+    fullName: string
+    role: 'admin' | 'manager' | 'employee'
+    designation?: string
+    organizationId?: string
+    departmentId?: string
+  } | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [format, setFormat] = useState<'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT'>('PDF')
@@ -355,6 +365,51 @@ export default function SuperadminDashboardPage() {
       await Promise.all(tasks)
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not refresh platform data.')
+    }
+  }
+
+  async function handleUpdateOrganization(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingOrg) return
+    const form = new FormData(event.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    if (!name) return
+    setBusy(true)
+    try {
+      await superadminService.updateOrganization(editingOrg.id, { name })
+      setEditingOrg(null)
+      showNotice(`Updated organization "${name}".`)
+      void refreshSlices(['overview', 'orgs', 'hierarchy', 'people', 'logs'])
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not update organization.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdatePerson(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingPerson) return
+    const form = new FormData(event.currentTarget)
+    const fullName = String(form.get('fullName') || '').trim()
+    const organizationId = String(form.get('organizationId') || '').trim()
+    const role = String(form.get('role') || editingPerson.role) as 'admin' | 'manager' | 'employee'
+    const designation = String(form.get('designation') || '').trim()
+    if (!fullName) return
+    setBusy(true)
+    try {
+      await superadminService.updateUser(editingPerson.id, {
+        fullName,
+        organizationId: organizationId || null,
+        ...(organizationId ? { role, designation } : {}),
+      })
+      setEditingPerson(null)
+      showNotice(`Updated ${fullName}.`)
+      void refreshSlices(['overview', 'orgs', 'hierarchy', 'people', 'logs'])
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not update user.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -780,6 +835,7 @@ export default function SuperadminDashboardPage() {
                       statusFilter={orgStatusFilter}
                       setStatusFilter={setOrgStatusFilter}
                       list={filteredOrgs}
+                      onEditOrg={setEditingOrg}
                       onToggleArchive={handleOrgToggleArchive}
                       onNewOrg={() => setDialog('organization')}
                     />
@@ -796,6 +852,15 @@ export default function SuperadminDashboardPage() {
                       setStatus={setStatusFilter}
                       organizations={organizations}
                       list={filteredPeople}
+                      onEditPerson={(p) =>
+                        setEditingPerson({
+                          id: p.id,
+                          fullName: p.fullName,
+                          role: p.role,
+                          designation: p.designation,
+                          organizationId: p.organizationId,
+                        })
+                      }
                       onAction={handleUserAccess}
                     />
                   )}
@@ -816,6 +881,7 @@ export default function SuperadminDashboardPage() {
             statusFilter={orgStatusFilter}
             setStatusFilter={setOrgStatusFilter}
             list={filteredOrgs}
+            onEditOrg={setEditingOrg}
             onToggleArchive={handleOrgToggleArchive}
             onNewOrg={() => setDialog('organization')}
           />
@@ -832,6 +898,15 @@ export default function SuperadminDashboardPage() {
             setStatus={setStatusFilter}
             organizations={organizations}
             list={filteredPeople}
+            onEditPerson={(p) =>
+              setEditingPerson({
+                id: p.id,
+                fullName: p.fullName,
+                role: p.role,
+                designation: p.designation,
+                organizationId: p.organizationId,
+              })
+            }
             onAction={handleUserAccess}
           />
         )}
@@ -852,7 +927,22 @@ export default function SuperadminDashboardPage() {
             onWorkAction={(action, record) => void handlePlatformWorkAction(action, record)}
           />
         )}
-        {section === 'Hierarchy' && <HierarchyView hierarchy={hierarchy} />}
+        {section === 'Hierarchy' && (
+          <HierarchyView
+            hierarchy={hierarchy}
+            onEditMember={(orgId, member) => {
+              if (!member.userId) return
+              setEditingPerson({
+                id: member.userId,
+                fullName: member.fullName || '',
+                role: member.role,
+                designation: member.designation,
+                organizationId: orgId,
+                departmentId: member.departmentId,
+              })
+            }}
+          />
+        )}
         {section === 'Invitations' && (
           <InvitationsView
             list={filteredInvitations}
@@ -914,6 +1004,113 @@ export default function SuperadminDashboardPage() {
           onInviteAdmin={handleInviteAdmin}
           onCreatePlan={handleCreatePlan}
         />
+      )}
+
+      {editingOrg && (
+        <CommandModal
+          eyebrow="Organization Settings"
+          title={`Edit ${editingOrg.name}`}
+          titleId="edit-org-title"
+          onClose={() => setEditingOrg(null)}
+        >
+          <form onSubmit={(e) => void handleUpdateOrganization(e)} className="mt-5 space-y-4">
+            <ModalField
+              label="Organization name"
+              name="name"
+              defaultValue={editingOrg.name}
+              placeholder="Organization name"
+              required
+            />
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingOrg(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
+              >
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
+      )}
+
+      {editingPerson && (
+        <CommandModal
+          eyebrow="User & Membership"
+          title={`Edit ${editingPerson.fullName || 'Member'}`}
+          titleId="edit-person-title"
+          onClose={() => setEditingPerson(null)}
+        >
+          <form onSubmit={(e) => void handleUpdatePerson(e)} className="mt-5 space-y-4">
+            <ModalField
+              label="Full name"
+              name="fullName"
+              defaultValue={editingPerson.fullName}
+              placeholder="e.g. Aarav Mehta"
+              required
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-[11px] font-semibold text-text">
+                Organization
+                <select
+                  name="organizationId"
+                  defaultValue={editingPerson.organizationId ?? ''}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs text-text"
+                >
+                  <option value="">Unassigned</option>
+                  {organizations
+                    .filter((o) => o.status !== 'archived' || o.id === editingPerson.organizationId)
+                    .map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="block text-[11px] font-semibold text-text">
+                Role
+                <select
+                  name="role"
+                  defaultValue={editingPerson.role}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs text-text"
+                >
+                  <option value="admin">Admin</option>
+                  <option value="manager">Manager</option>
+                  <option value="employee">Employee</option>
+                </select>
+              </label>
+            </div>
+            <ModalField
+              label="Designation"
+              name="designation"
+              defaultValue={editingPerson.designation ?? ''}
+              placeholder="e.g. Engineering Manager"
+            />
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingPerson(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
+              >
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
       )}
     </>
   )
@@ -1171,6 +1368,7 @@ function OrganizationsView({
   statusFilter,
   setStatusFilter,
   list,
+  onEditOrg,
   onToggleArchive,
   onNewOrg,
 }: {
@@ -1179,6 +1377,7 @@ function OrganizationsView({
   statusFilter: 'all' | 'active' | 'archived'
   setStatusFilter: (v: 'all' | 'active' | 'archived') => void
   list: OrganizationRecord[]
+  onEditOrg: (org: OrganizationRecord) => void
   onToggleArchive: (org: OrganizationRecord) => void
   onNewOrg: () => void
 }) {
@@ -1240,12 +1439,20 @@ function OrganizationsView({
                 <span className="text-[10px] text-muted">
                   Updated {new Date(o.updatedAt).toLocaleDateString()}
                 </span>
-                <button
-                  onClick={() => onToggleArchive(o)}
-                  className="sr-btn-glass rounded-lg px-3 py-1.5 text-[11px] font-semibold text-text"
-                >
-                  {o.status === 'archived' ? 'Reactivate' : 'Archive'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => onEditOrg(o)}
+                    className="sr-btn-glass inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-primary"
+                  >
+                    <Pencil className="size-3" /> Edit
+                  </button>
+                  <button
+                    onClick={() => onToggleArchive(o)}
+                    className="sr-btn-glass rounded-lg px-3 py-1.5 text-[11px] font-semibold text-text"
+                  >
+                    {o.status === 'archived' ? 'Reactivate' : 'Archive'}
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -1282,12 +1489,20 @@ function OrganizationsView({
                     {new Date(o.updatedAt).toLocaleDateString()}
                   </td>
                   <td className="px-5 py-4">
-                    <button
-                      onClick={() => onToggleArchive(o)}
-                      className="sr-btn-glass rounded-lg px-3 py-1.5 text-[11px] font-semibold text-text"
-                    >
-                      {o.status === 'archived' ? 'Reactivate' : 'Archive'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => onEditOrg(o)}
+                        className="sr-btn-glass inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-primary"
+                      >
+                        <Pencil className="size-3" /> Edit
+                      </button>
+                      <button
+                        onClick={() => onToggleArchive(o)}
+                        className="sr-btn-glass rounded-lg px-3 py-1.5 text-[11px] font-semibold text-text"
+                      >
+                        {o.status === 'archived' ? 'Reactivate' : 'Archive'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1311,6 +1526,7 @@ function PeopleView({
   setStatus,
   organizations,
   list,
+  onEditPerson,
   onAction,
 }: {
   search: string
@@ -1323,6 +1539,7 @@ function PeopleView({
   setStatus: (s: string) => void
   organizations: OrganizationRecord[]
   list: PlatformUserRecord[]
+  onEditPerson: (person: PlatformUserRecord) => void
   onAction: (
     person: PlatformUserRecord,
     action: 'restrict' | 'unrestrict' | 'block' | 'unblock' | 'delete',
@@ -1411,6 +1628,12 @@ function PeopleView({
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
+                  onClick={() => onEditPerson(p)}
+                  className="sr-btn-glass inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-primary"
+                >
+                  <Pencil className="size-3" /> Edit
+                </button>
+                <button
                   onClick={() =>
                     onAction(p, p.accountStatus === 'restricted' ? 'unrestrict' : 'restrict')
                   }
@@ -1487,6 +1710,13 @@ function PeopleView({
                   <td className="px-5 py-3.5">
                     <div className="flex gap-1.5">
                       <button
+                        title="Edit user details"
+                        onClick={() => onEditPerson(p)}
+                        className="rounded-lg p-1.5 text-primary transition hover:bg-primary-soft"
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                      <button
                         title={p.accountStatus === 'restricted' ? 'Unrestrict' : 'Restrict'}
                         onClick={() =>
                           onAction(p, p.accountStatus === 'restricted' ? 'unrestrict' : 'restrict')
@@ -1528,7 +1758,13 @@ function PeopleView({
   )
 }
 
-function HierarchyView({ hierarchy }: { hierarchy: PlatformHierarchyOrg[] }) {
+function HierarchyView({
+  hierarchy,
+  onEditMember,
+}: {
+  hierarchy: PlatformHierarchyOrg[]
+  onEditMember: (organizationId: string, member: PlatformHierarchyOrg['members'][number]) => void
+}) {
   const [selectedOrgId, setSelectedOrgId] = useState<string | null | undefined>(undefined)
   const openOrgId = selectedOrgId === undefined ? (hierarchy[0]?.organizationId ?? null) : selectedOrgId
   const setOpenOrgId = (next: string | null) => setSelectedOrgId(next)
@@ -1584,9 +1820,21 @@ function HierarchyView({ hierarchy }: { hierarchy: PlatformHierarchyOrg[] }) {
                                 {m.fullName || m.email}
                               </b>
                               <small className="block truncate text-[10px] capitalize text-muted">
-                                {m.role} {m.designation ? `· ${m.designation}` : ''}
+                                {m.role}
+                                {m.designation ? ` · ${m.designation}` : ''}
+                                {m.departmentName ? ` · ${m.departmentName}` : ''}
                               </small>
                             </div>
+                            {m.userId && (
+                              <button
+                                type="button"
+                                title="Edit member"
+                                onClick={() => onEditMember(org.organizationId, m)}
+                                className="rounded-lg p-1.5 text-primary transition hover:bg-primary-soft"
+                              >
+                                <Pencil className="size-3.5" />
+                              </button>
+                            )}
                             <CommandStatusPill value={m.status} />
                           </div>
                         ))
