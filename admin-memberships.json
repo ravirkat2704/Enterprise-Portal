@@ -1,0 +1,35 @@
+[
+  {
+    "organizationId": { "$oid": "6b2b892cc7a96b1a1083885e" },
+    "userId": { "$oid": "6b2b8b6b3c68b6eddb3a7ddf" },
+    "role": "admin",
+    "designation": "Organization Admin",
+    "courseDomains": [],
+    "status": "active",
+    "joinedAt": { "$date": "2026-12-23T08:55:00.000Z" },
+    "createdAt": { "$date": "2026-12-23T08:55:00.000Z" },
+    "updatedAt": { "$date": "2026-12-23T08:55:00.000Z" }
+  },
+  {
+    "organizationId": { "$oid": "6b2b89d5c7a96b1a10838863" },
+    "userId": { "$oid": "6b2b8b6b3c68b6eddb3a7de0" },
+    "role": "admin",
+    "designation": "Organization Admin",
+    "courseDomains": [],
+    "status": "active",
+    "joinedAt": { "$date": "2026-12-23T08:55:00.000Z" },
+    "createdAt": { "$date": "2026-12-23T08:55:00.000Z" },
+    "updatedAt": { "$date": "2026-12-23T08:55:00.000Z" }
+  },
+  {
+    "organizationId": { "$oid": "6b2b89f5c7a96b1a10838866" },
+    "userId": { "$oid": "6b2b8b6b3c68b6eddb3a7de1" },
+    "role": "admin",
+    "designation": "Organization Admin",
+    "courseDomains": [],
+    "status": "active",
+    "joinedAt": { "$date": "2026-12-23T08:55:00.000Z" },
+    "createdAt": { "$date": "2026-12-23T08:55:00.000Z" },
+    "updatedAt": { "$date": "2026-12-23T08:55:00.000Z" }
+  }
+]

@@ -53,6 +53,7 @@ const inviteMemberSchema = z
 
 const updateMemberSchema = z
   .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
     role: z.enum(['manager', 'employee']).optional(),
     designation: z.string().trim().max(100).optional(),
     courseDomains: z.array(z.string().regex(/^[a-z0-9_]+$/).max(120)).max(100).optional(),

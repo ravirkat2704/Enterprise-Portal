@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { ActivityEventModel } from '../models/ActivityEvent.js'
 import { AuditLogModel } from '../models/AuditLog.js'
+import { DepartmentModel } from '../models/Department.js'
 import { InvitationModel } from '../models/Invitation.js'
 import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
@@ -459,6 +460,133 @@ export async function changePlatformUserAccess(
   return { message: `User account ${action} action completed.`, accountStatus: user.accountStatus }
 }
 
+export async function updatePlatformUser(
+  actor: AuthContext,
+  userId: string,
+  input: {
+    fullName?: string
+    organizationId?: string | null
+    role?: 'admin' | 'manager' | 'employee'
+    designation?: string
+    departmentId?: string | null
+  },
+  meta: RequestMeta = {},
+) {
+  const user = await UserModel.findOne({
+    _id: toObjectId(userId, 'userId'),
+    isSuperadmin: false,
+    deletedAt: { $exists: false },
+  })
+  if (!user) {
+    throw new AppError(404, 'User account not found.', 'NOT_FOUND')
+  }
+
+  if (input.fullName !== undefined) {
+    const trimmed = input.fullName.trim()
+    const parts = trimmed.split(/\s+/).filter(Boolean)
+    user.fullName = trimmed
+    user.firstName = parts[0] || trimmed
+    user.lastName = parts.slice(1).join(' ')
+    await user.save()
+  }
+
+  let membership = await MembershipModel.findOne({
+    userId: user._id,
+    status: { $ne: 'removed' },
+  })
+
+  let membershipChanged = false
+  if (input.organizationId === null) {
+    if (membership) {
+      membership.status = 'removed'
+      await membership.save()
+      membership = null
+      membershipChanged = true
+    }
+  } else if (input.organizationId !== undefined) {
+    const orgId = toObjectId(input.organizationId, 'organizationId')
+    const org = await OrganizationModel.findById(orgId)
+    if (!org) {
+      throw new AppError(404, 'Target organization not found.', 'NOT_FOUND')
+    }
+    if (!membership) {
+      membership = await MembershipModel.create({
+        organizationId: org._id,
+        userId: user._id,
+        role: input.role ?? 'employee',
+        designation: input.designation?.trim() || undefined,
+        courseDomains: [],
+        status: 'active',
+      })
+      membershipChanged = true
+    } else if (membership.organizationId.toString() !== org._id.toString()) {
+      membership.organizationId = org._id
+      membership.departmentId = undefined
+      membership.teamId = undefined
+      membership.managerMembershipId = undefined
+      membershipChanged = true
+    }
+  }
+
+  if (membership) {
+    if (input.role !== undefined && membership.role !== input.role) {
+      membership.role = input.role
+      if (input.role !== 'manager') membership.courseDomains = []
+      membershipChanged = true
+    }
+    if (input.designation !== undefined) {
+      membership.designation = input.designation.trim() || undefined
+    }
+    if (input.departmentId === null) {
+      membership.departmentId = undefined
+    } else if (input.departmentId !== undefined) {
+      const dept = await DepartmentModel.findOne({
+        _id: toObjectId(input.departmentId, 'departmentId'),
+        organizationId: membership.organizationId,
+        status: 'active',
+      })
+      if (!dept) {
+        throw new AppError(400, 'Invalid department for the selected organization.', 'INVALID_DEPARTMENT')
+      }
+      membership.departmentId = dept._id
+    }
+    await membership.save()
+  } else if (input.role !== undefined || input.designation !== undefined || input.departmentId) {
+    throw new AppError(400, 'Assign an organization before setting role, designation, or department.', 'ORGANIZATION_REQUIRED')
+  }
+
+  if (membershipChanged) {
+    await revokeAllUserSessions(user._id, 'platform_membership_updated')
+  }
+
+  await recordAuditLog({
+    scope: 'platform',
+    organizationId: membership?.organizationId,
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.user_updated',
+    targetType: 'user',
+    targetId: user._id.toString(),
+    metadata: {
+      fullName: user.fullName,
+      role: membership?.role,
+      organizationId: membership?.organizationId?.toString(),
+    },
+    ...meta,
+  })
+
+  return {
+    id: user._id.toString(),
+    fullName: user.fullName,
+    email: user.email,
+    accountStatus: user.accountStatus,
+    role: membership?.role ?? 'employee',
+    designation: membership?.designation,
+    organizationId: membership?.organizationId?.toString(),
+  }
+}
+
 export async function getPlatformHierarchy() {
   const [orgs, memberships] = await Promise.all([
     OrganizationModel.find({ status: { $ne: 'archived' } }).sort({ name: 1 }).lean(),
@@ -466,6 +594,10 @@ export async function getPlatformHierarchy() {
       .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string } }>(
         'userId',
         'fullName email',
+      )
+      .populate<{ departmentId: { _id: mongoose.Types.ObjectId; name: string } }>(
+        'departmentId',
+        'name',
       )
       .lean(),
   ])
@@ -491,6 +623,8 @@ export async function getPlatformHierarchy() {
         email: m.userId?.email,
         role: m.role,
         designation: m.designation,
+        departmentId: m.departmentId?._id?.toString(),
+        departmentName: m.departmentId?.name,
         managerMembershipId: m.managerMembershipId?.toString(),
         status: m.status,
       })),
