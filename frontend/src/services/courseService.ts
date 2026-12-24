@@ -26,6 +26,11 @@ export const courseService = {
       `/platform/course-requests/${encodeURIComponent(requestId)}/route`,
       { method: 'POST', body: { organizationId } },
     ),
+  declinePlatformRequest: (requestId: string, reason?: string) =>
+    apiRequest<{ request: CourseRequestRecord }>(
+      `/platform/course-requests/${encodeURIComponent(requestId)}/decline`,
+      { method: 'POST', body: { ...(reason ? { reason } : {}) } },
+    ),
   organizationRequests: (organizationId: string) =>
     apiRequest<{ items: CourseRequestRecord[] }>(
       `/organizations/${encodeURIComponent(organizationId)}/course-requests?limit=100`,
