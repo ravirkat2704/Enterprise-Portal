@@ -116,21 +116,6 @@ export async function sendSmtpMessage(
     attachments?: Array<{ filename: string; content: Buffer; contentType?: string; cid?: string }>
   },
 ): Promise<void> {
-  const brandedMessage = {
-    ...message,
-    text: `${BRAND_NAME}\n\n${message.text.trim()}\n\nSent by ${BRAND_NAME}.`,
-    html: buildBrandedEmailHtml(message.html),
-    attachments: [
-      ...(message.attachments ?? []),
-      {
-        filename: 'enterprise-platform-logo.png',
-        content: getEnterpriseLogoPng(),
-        contentType: 'image/png',
-        contentDisposition: 'inline',
-        cid: BRAND_LOGO_CID,
-      },
-    ],
-  }
   const delays = [0, 400, 1200]
   let lastError: unknown
   const brandedMessage = {
@@ -249,6 +234,7 @@ const ENTERPRISE_LOGO_PNG = Buffer.from(
 )
 
 function wrapEnterpriseEmailText(bodyText: string): string {
+  const appUrl = getEnv().EMAIL_APP_URL.replace(/\/+$/, '')
   return [
     'ENTERPRISE | Project & Team Management Platform',
     'Plan · Assign · Collaborate · Deliver',
@@ -258,12 +244,13 @@ function wrapEnterpriseEmailText(bodyText: string): string {
     '',
     '------------------------------------------------------------',
     'Enterprise Project & Team Management Platform',
-    'support@enterprise-ptm.com | www.enterprise-ptm.com',
+    `Open Enterprise Project: ${appUrl}`,
   ].join('\n')
 }
 
 function wrapEnterpriseEmailHtml(bodyHtml: string, subject: string): string {
   const safeSubject = escapeHtml(subject)
+  const safeAppUrl = escapeHtml(getEnv().EMAIL_APP_URL.replace(/\/+$/, ''))
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -332,8 +319,7 @@ function wrapEnterpriseEmailHtml(bodyHtml: string, subject: string): string {
                   </tr>
                   <tr>
                     <td style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;color:#cbd5e1;">
-                      <span style="display:inline-block;margin-right:16px;">support@enterprise-ptm.com</span>
-                      <span style="display:inline-block;color:#60a5fa;">www.enterprise-ptm.com</span>
+                      <a href="${safeAppUrl}" style="display:inline-block;color:#93c5fd;font-weight:700;text-decoration:underline;">Open Enterprise Project</a>
                     </td>
                   </tr>
                 </table>

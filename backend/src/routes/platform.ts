@@ -21,6 +21,7 @@ import {
 } from '../services/platformWorkService.js'
 import {
   createCourse,
+  declinePlatformCourseRequest,
   listCourses,
   listPlatformCourseRequests,
   routeCourseRequestToOrganization,
@@ -190,6 +191,7 @@ const updateCourseSchema = z.object({
 }).strict()
 
 const routeCourseRequestSchema = z.object({ organizationId: objectIdSchema }).strict()
+const declineCourseRequestSchema = z.object({ reason: z.string().trim().max(500).optional() }).strict()
 
 router.get(
   '/overview',
@@ -508,6 +510,20 @@ router.post(
       request.auth!,
       String(request.params.requestId),
       request.body.organizationId,
+      { requestId: request.requestId, ipAddress: request.ip, userAgent: request.get('user-agent') },
+    )
+    response.json({ request: courseRequest })
+  }),
+)
+
+router.post(
+  '/course-requests/:requestId/decline',
+  validateBody(declineCourseRequestSchema),
+  asyncHandler(async (request, response) => {
+    const courseRequest = await declinePlatformCourseRequest(
+      request.auth!,
+      String(request.params.requestId),
+      request.body.reason,
       { requestId: request.requestId, ipAddress: request.ip, userAgent: request.get('user-agent') },
     )
     response.json({ request: courseRequest })

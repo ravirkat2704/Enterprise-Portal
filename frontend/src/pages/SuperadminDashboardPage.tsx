@@ -645,6 +645,22 @@ export default function SuperadminDashboardPage() {
     }
   }
 
+  async function handleDeclineCourseRequest(request: CourseRequestRecord) {
+    if (!window.confirm(`Decline the ${request.course?.name ?? 'course'} request from ${request.employee.fullName}?`)) return
+    const reason = window.prompt('Optional reason to share with the employee:')
+    if (reason === null) return
+    setBusy(true)
+    try {
+      await courseService.declinePlatformRequest(request.id, reason.trim())
+      showNotice(`Course request from ${request.employee.fullName} declined.`)
+      void refreshSlices(['courseRequests', 'logs'])
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not decline course request.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (access === 'checking') {
     return (
       <CommandCheckingScreen
@@ -880,6 +896,7 @@ export default function SuperadminDashboardPage() {
             busy={busy}
             onSelectOrganization={(requestId, organizationId) => setRouteOrganizationIds((current) => ({ ...current, [requestId]: organizationId }))}
             onRoute={handleRouteCourseRequest}
+            onDecline={handleDeclineCourseRequest}
             onSavePrice={handleCoursePrice}
             onCreateCourse={handleCreateCourse}
             onToggleActive={handleCourseActive}
@@ -2177,6 +2194,7 @@ function CoursesAndRequestsView({
   busy,
   onSelectOrganization,
   onRoute,
+  onDecline,
   onSavePrice,
   onCreateCourse,
   onToggleActive,
@@ -2188,6 +2206,7 @@ function CoursesAndRequestsView({
   busy: boolean
   onSelectOrganization: (requestId: string, organizationId: string) => void
   onRoute: (request: CourseRequestRecord) => void
+  onDecline: (request: CourseRequestRecord) => void
   onSavePrice: (courseId: string, priceAmount: number | null) => void
   onCreateCourse: (event: FormEvent<HTMLFormElement>) => void
   onToggleActive: (course: CourseRecord) => void
@@ -2451,10 +2470,28 @@ function CoursesAndRequestsView({
                       >
                         Route request
                       </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onDecline(request)}
+                        className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 disabled:opacity-50"
+                      >
+                        <Ban className="size-3.5" /> Decline
+                      </button>
                     </div>
                   ) : (
-                    <div className="shrink-0">
+                    <div className="flex shrink-0 items-center gap-2">
                       <CommandStatusPill value={request.status.replaceAll('_', ' ')} />
+                      {(request.status === 'pending_routing' || request.status === 'pending_manager') && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onDecline(request)}
+                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 disabled:opacity-50"
+                        >
+                          <Ban className="size-3.5" /> Decline
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
