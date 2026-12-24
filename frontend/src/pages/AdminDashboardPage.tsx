@@ -16,6 +16,7 @@ import {
   MessagesSquare,
   Network,
   Paperclip,
+  Pencil,
   Plus,
   Search,
   Settings2,
@@ -103,6 +104,9 @@ export default function AdminDashboardPage() {
   const [roleFilter, setRoleFilter] = useState('All roles')
   const [dialog, setDialog] = useState<'invite' | 'department' | 'team' | 'project' | 'domains' | 'task' | null>(null)
   const [editingManager, setEditingManager] = useState<OrgMember | null>(null)
+  const [editingMember, setEditingMember] = useState<OrgMember | null>(null)
+  const [editingDepartment, setEditingDepartment] = useState<DepartmentRecord | null>(null)
+  const [editingTeam, setEditingTeam] = useState<TeamRecord | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [documentsProject, setDocumentsProject] = useState<ProjectRecord | null>(null)
   const [discussionProject, setDiscussionProject] = useState<ProjectRecord | null>(null)
@@ -270,6 +274,80 @@ export default function AdminDashboardPage() {
     const timer = window.setInterval(syncCourseUpdates, 20_000)
     return () => window.clearInterval(timer)
   }, [access, orgId, section])
+
+  async function handleUpdateMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!orgId || !editingMember) return
+    const form = new FormData(event.currentTarget)
+    const fullName = String(form.get('fullName') || '').trim()
+    const designation = String(form.get('designation') || '').trim()
+    const departmentId = String(form.get('departmentId') || '').trim()
+    const teamId = String(form.get('teamId') || '').trim()
+    const managerMembershipId = String(form.get('managerMembershipId') || '').trim()
+    const role = String(form.get('role') || editingMember.role) as 'manager' | 'employee'
+    if (!fullName) return
+    setBusy(true)
+    try {
+      await workspaceService.updateOrgMember(orgId, editingMember.membershipId, {
+        fullName,
+        designation,
+        departmentId: departmentId || null,
+        teamId: teamId || null,
+        managerMembershipId: managerMembershipId || null,
+        ...(editingMember.role !== 'admin' ? { role } : {}),
+      })
+      setEditingMember(null)
+      showNotice(`Updated ${fullName}.`)
+      await loadOrganization(orgId, false)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not update member.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateDepartment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!orgId || !editingDepartment) return
+    const form = new FormData(event.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    const description = String(form.get('description') || '').trim()
+    if (!name) return
+    setBusy(true)
+    try {
+      await workspaceService.updateDepartment(orgId, editingDepartment.id, { name, description })
+      setEditingDepartment(null)
+      showNotice(`Updated department "${name}".`)
+      await loadOrganization(orgId, false)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not update department.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleUpdateTeam(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!orgId || !editingTeam) return
+    const form = new FormData(event.currentTarget)
+    const name = String(form.get('name') || '').trim()
+    const departmentId = String(form.get('departmentId') || '').trim()
+    if (!name) return
+    setBusy(true)
+    try {
+      await workspaceService.updateTeam(orgId, editingTeam.id, {
+        name,
+        departmentId: departmentId || null,
+      })
+      setEditingTeam(null)
+      showNotice(`Updated team "${name}".`)
+      await loadOrganization(orgId, false)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not update team.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function signOut() {
     try {
@@ -674,6 +752,7 @@ export default function AdminDashboardPage() {
                       setRole={setRoleFilter}
                       members={filteredMembers}
                       onAccess={handleMemberAccess}
+                      onEditMember={setEditingMember}
                       onInvite={() => setDialog('invite')}
                       onEditDomains={(member) => { setEditingManager(member); setDialog('domains') }}
                     />
@@ -722,6 +801,7 @@ export default function AdminDashboardPage() {
             setRole={setRoleFilter}
             members={filteredMembers}
             onAccess={handleMemberAccess}
+            onEditMember={setEditingMember}
             onInvite={() => setDialog('invite')}
             onEditDomains={(member) => { setEditingManager(member); setDialog('domains') }}
           />
@@ -732,6 +812,8 @@ export default function AdminDashboardPage() {
             teams={teams}
             onAddDepartment={() => setDialog('department')}
             onAddTeam={() => setDialog('team')}
+            onEditDepartment={setEditingDepartment}
+            onEditTeam={setEditingTeam}
           />
         )}
         {section === 'Projects' && (
@@ -812,6 +894,213 @@ export default function AdminDashboardPage() {
           editingManager={editingManager}
           onUpdateManagerDomains={handleUpdateManagerDomains}
         />
+      )}
+
+      {editingMember && (
+        <CommandModal
+          eyebrow="Member Details"
+          title={`Edit ${editingMember.fullName}`}
+          titleId="admin-edit-member-title"
+          onClose={() => setEditingMember(null)}
+        >
+          <form onSubmit={(e) => void handleUpdateMember(e)} className="mt-5 space-y-4">
+            <label className="block text-[11px] font-semibold text-text">
+              Full name
+              <input
+                name="fullName"
+                defaultValue={editingMember.fullName}
+                required
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-[11px] font-semibold text-text">
+                Designation
+                <input
+                  name="designation"
+                  defaultValue={editingMember.designation ?? ''}
+                  placeholder="e.g. Engineering Manager"
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+                />
+              </label>
+              {editingMember.role !== 'admin' && (
+                <label className="block text-[11px] font-semibold text-text">
+                  Role
+                  <select
+                    name="role"
+                    defaultValue={editingMember.role}
+                    className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+                  >
+                    <option value="manager">Manager</option>
+                    <option value="employee">Employee</option>
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-[11px] font-semibold text-text">
+                Department
+                <select
+                  name="departmentId"
+                  defaultValue={editingMember.departmentId ?? ''}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+                >
+                  <option value="">None</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-[11px] font-semibold text-text">
+                Team
+                <select
+                  name="teamId"
+                  defaultValue={editingMember.teamId ?? ''}
+                  className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+                >
+                  <option value="">None</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="block text-[11px] font-semibold text-text">
+              Reporting manager
+              <select
+                name="managerMembershipId"
+                defaultValue={editingMember.managerMembershipId ?? ''}
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              >
+                <option value="">None</option>
+                {managers
+                  .filter((m) => m.membershipId !== editingMember.membershipId)
+                  .map((m) => (
+                    <option key={m.membershipId} value={m.membershipId}>
+                      {m.fullName}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
+              >
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
+      )}
+
+      {editingDepartment && (
+        <CommandModal
+          eyebrow="Department"
+          title={`Edit ${editingDepartment.name}`}
+          titleId="admin-edit-dept-title"
+          onClose={() => setEditingDepartment(null)}
+        >
+          <form onSubmit={(e) => void handleUpdateDepartment(e)} className="mt-5 space-y-4">
+            <label className="block text-[11px] font-semibold text-text">
+              Department name
+              <input
+                name="name"
+                defaultValue={editingDepartment.name}
+                required
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              />
+            </label>
+            <label className="block text-[11px] font-semibold text-text">
+              Description
+              <input
+                name="description"
+                defaultValue={editingDepartment.description ?? ''}
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingDepartment(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
+              >
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
+      )}
+
+      {editingTeam && (
+        <CommandModal
+          eyebrow="Team"
+          title={`Edit ${editingTeam.name}`}
+          titleId="admin-edit-team-title"
+          onClose={() => setEditingTeam(null)}
+        >
+          <form onSubmit={(e) => void handleUpdateTeam(e)} className="mt-5 space-y-4">
+            <label className="block text-[11px] font-semibold text-text">
+              Team name
+              <input
+                name="name"
+                defaultValue={editingTeam.name}
+                required
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              />
+            </label>
+            <label className="block text-[11px] font-semibold text-text">
+              Department
+              <select
+                name="departmentId"
+                defaultValue={editingTeam.departmentId ?? ''}
+                className="sr-input mt-1.5 block h-10 w-full rounded-xl border border-border px-3 text-xs"
+              >
+                <option value="">None</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingTeam(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="sr-btn-primary rounded-xl px-4 py-2.5 text-xs font-semibold text-text disabled:opacity-60"
+              >
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
       )}
 
       {selectedTask && (
@@ -1134,6 +1423,7 @@ function Members({
   setRole,
   members,
   onAccess,
+  onEditMember,
   onInvite,
   onEditDomains,
 }: {
@@ -1143,6 +1433,7 @@ function Members({
   setRole: (v: string) => void
   members: OrgMember[]
   onAccess: (member: OrgMember, action: 'restrict' | 'unrestrict' | 'remove') => void
+  onEditMember: (member: OrgMember) => void
   onInvite: () => void
   onEditDomains: (member: OrgMember) => void
 }) {
@@ -1226,7 +1517,13 @@ function Members({
                   </span>
                 )}
               </div>
-              <div className="flex gap-2 pt-1">
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  onClick={() => onEditMember(member)}
+                  className="sr-btn-glass inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-primary"
+                >
+                  <Pencil className="size-3" /> Edit
+                </button>
                 {member.role === 'manager' && (
                   <button onClick={() => onEditDomains(member)} className="sr-btn-glass rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-primary">Course domains</button>
                 )}
@@ -1304,6 +1601,13 @@ function Members({
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex gap-1.5">
+                      <button
+                        title="Edit member"
+                        onClick={() => onEditMember(member)}
+                        className="rounded-lg p-1.5 text-primary transition hover:bg-primary-soft"
+                      >
+                        <Pencil className="size-4" />
+                      </button>
                       {member.role === 'manager' && (
                         <button title="Edit course domains" onClick={() => onEditDomains(member)} className="rounded-lg px-2 py-1 text-[10px] font-semibold text-primary hover:bg-primary-soft">Domains</button>
                       )}
@@ -1345,28 +1649,50 @@ function DepartmentsAndTeams({
   teams,
   onAddDepartment,
   onAddTeam,
+  onEditDepartment,
+  onEditTeam,
 }: {
   departments: DepartmentRecord[]
   teams: TeamRecord[]
   onAddDepartment: () => void
   onAddTeam: () => void
+  onEditDepartment: (dept: DepartmentRecord) => void
+  onEditTeam: (team: TeamRecord) => void
 }) {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {departments.map((dept) => {
         const deptTeams = teams.filter((t) => t.departmentId === dept.id)
         return (
-          <CommandCard key={dept.id} title={dept.name} subtitle={`${deptTeams.length} teams`} padded>
+          <CommandCard
+            key={dept.id}
+            title={dept.name}
+            subtitle={`${deptTeams.length} teams`}
+            action={
+              <button
+                type="button"
+                onClick={() => onEditDepartment(dept)}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary-soft"
+              >
+                <Pencil className="size-3" /> Edit
+              </button>
+            }
+            padded
+          >
             <p className="text-xs text-text">{dept.description || 'Organization department'}</p>
             {deptTeams.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {deptTeams.map((t) => (
-                  <span
+                  <button
                     key={t.id}
-                    className="rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] font-medium text-text"
+                    type="button"
+                    onClick={() => onEditTeam(t)}
+                    title="Click to edit team"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2.5 py-1 text-[10px] font-medium text-text transition hover:border-primary/40 hover:text-primary"
                   >
                     {t.name}
-                  </span>
+                    <Pencil className="size-2.5 opacity-60" />
+                  </button>
                 ))}
               </div>
             )}

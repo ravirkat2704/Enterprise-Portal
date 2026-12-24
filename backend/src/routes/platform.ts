@@ -42,6 +42,7 @@ import {
   listPlatformUsers,
   updateOrganization,
   updatePlatformSettings,
+  updatePlatformUser,
 } from '../services/platformService.js'
 import { asyncHandler } from '../utils/errors.js'
 import { emailSchema, objectIdSchema } from '../utils/validation.js'
@@ -146,6 +147,16 @@ const settingsSchema = z
     defaultAccountStatus: z.enum(['active', 'pending']).optional(),
     sessionDurationHours: z.number().int().min(1).max(720).optional(),
     auditRetentionMonths: z.number().int().min(1).max(120).optional(),
+  })
+  .strict()
+
+const updatePlatformUserSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    organizationId: objectIdSchema.nullable().optional(),
+    role: z.enum(['admin', 'manager', 'employee']).optional(),
+    designation: z.string().trim().max(100).optional(),
+    departmentId: objectIdSchema.nullable().optional(),
   })
   .strict()
 
@@ -366,6 +377,24 @@ router.post(
       },
     )
     response.json(result)
+  }),
+)
+
+router.patch(
+  '/users/:userId',
+  validateBody(updatePlatformUserSchema),
+  asyncHandler(async (request, response) => {
+    const user = await updatePlatformUser(
+      request.auth!,
+      String(request.params.userId),
+      request.body,
+      {
+        requestId: request.requestId,
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+      },
+    )
+    response.json({ user })
   }),
 )
 
