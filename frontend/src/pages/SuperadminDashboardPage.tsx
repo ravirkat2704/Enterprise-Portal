@@ -702,13 +702,13 @@ export default function SuperadminDashboardPage() {
 
   async function handleDeclineCourseRequest(request: CourseRequestRecord) {
     if (!window.confirm(`Decline the ${request.course?.name ?? 'course'} request from ${request.employee.fullName}?`)) return
-    const reason = window.prompt('Optional reason to share with the employee:')
-    if (reason === null) return
+    const reason = window.prompt('Optional reason to share with the employee. Choose Cancel to decline without a reason:')
     setBusy(true)
     try {
-      await courseService.declinePlatformRequest(request.id, reason.trim())
+      const result = await courseService.declinePlatformRequest(request.id, reason?.trim())
+      setCourseRequests((current) => current.map((item) => item.id === request.id ? result.request : item))
       showNotice(`Course request from ${request.employee.fullName} declined.`)
-      void refreshSlices(['courseRequests', 'logs'])
+      await refreshSlices(['courseRequests', 'logs'])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not decline course request.')
     } finally {
