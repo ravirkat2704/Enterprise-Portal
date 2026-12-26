@@ -11,7 +11,11 @@ import { TaskModel } from '../models/Task.js'
 import { getOrganizationAnalytics } from '../services/analyticsService.js'
 import { createExportJob } from '../services/exportService.js'
 import { createInvitation, resendInvitation, revokeInvitation } from '../services/invitationService.js'
-import { assignCourseRequestManager, listOrganizationCourseRequests } from '../services/courseService.js'
+import {
+  assignCourseRequestManager,
+  declineOrganizationCourseRequest,
+  listOrganizationCourseRequests,
+} from '../services/courseService.js'
 import {
   changeMemberAccess,
   createDepartment,
@@ -447,6 +451,22 @@ router.post(
       String(request.params.organizationId),
       String(request.params.requestId),
       request.body.managerMembershipId,
+      { requestId: request.requestId, ipAddress: request.ip, userAgent: request.get('user-agent') },
+    )
+    response.json({ request: courseRequest })
+  }),
+)
+
+router.post(
+  '/:organizationId/course-requests/:requestId/decline',
+  requireOrganizationAccess({ allowedOrgRoles: ['admin'] }),
+  validateBody(z.object({ reason: z.string().trim().max(500).optional() }).strict()),
+  asyncHandler(async (request, response) => {
+    const courseRequest = await declineOrganizationCourseRequest(
+      request.auth!,
+      String(request.params.organizationId),
+      String(request.params.requestId),
+      request.body.reason,
       { requestId: request.requestId, ipAddress: request.ip, userAgent: request.get('user-agent') },
     )
     response.json({ request: courseRequest })
