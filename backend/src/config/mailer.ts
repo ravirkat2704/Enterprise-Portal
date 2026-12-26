@@ -198,7 +198,7 @@ function wrapEnterpriseEmailText(bodyText: string): string {
     '',
     '------------------------------------------------------------',
     'Enterprise Project & Team Management Platform',
-    `Open Enterprise Project: ${appUrl}`,
+    appUrl,
   ].join('\n')
 }
 
@@ -273,7 +273,7 @@ function wrapEnterpriseEmailHtml(bodyHtml: string, subject: string): string {
                   </tr>
                   <tr>
                     <td style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;color:#cbd5e1;">
-                      <a href="${safeAppUrl}" style="display:inline-block;color:#93c5fd;font-weight:700;text-decoration:underline;">Open Enterprise Project</a>
+                      <a href="${safeAppUrl}" style="display:inline-block;color:#93c5fd;font-weight:700;text-decoration:underline;">${safeAppUrl}</a>
                     </td>
                   </tr>
                 </table>
