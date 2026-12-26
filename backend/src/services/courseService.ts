@@ -536,3 +536,112 @@ export async function decideCourseRequest(
   })
   return (await serializeRequests([request]))[0]
 }
+
+export async function declinePlatformCourseRequest(
+  actor: AuthContext,
+  requestId: string,
+  reason?: string,
+  meta: { requestId?: string; ipAddress?: string; userAgent?: string } = {},
+) {
+  const request = await CourseRequestModel.findById(toObjectId(requestId, 'requestId'))
+  if (!request) throw new AppError(404, 'Course request not found.', 'NOT_FOUND')
+  if (request.status === 'approved' || request.status === 'rejected') {
+    throw new AppError(409, 'This course request has already been decided.', 'ALREADY_DECIDED')
+  }
+
+  request.status = 'rejected'
+  request.activeEmployeeUserId = undefined
+  request.decidedAt = new Date()
+  request.decisionReason = reason?.trim() || undefined
+  await request.save()
+  emitCourseRequestUpdate(request)
+
+  await createNotification({
+    ...(request.organizationId ? { organizationId: request.organizationId } : {}),
+    recipientUserId: request.employeeUserId,
+    ...(request.employeeMembershipId ? { recipientMembershipId: request.employeeMembershipId } : {}),
+    type: 'course.rejected',
+    title: 'Course request declined',
+    message: request.decisionReason || 'Your course request was declined.',
+    entityType: 'course_request',
+    entityId: request._id.toString(),
+  })
+
+  await recordAuditLog({
+    scope: 'platform',
+    ...(request.organizationId ? { organizationId: request.organizationId } : {}),
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'course.request_rejected',
+    targetType: 'course_request',
+    targetId: request._id.toString(),
+    reason: request.decisionReason,
+    ...meta,
+  })
+
+  return (await serializeRequests([request]))[0]
+}
+
+export async function declineOrganizationCourseRequest(
+  actor: AuthContext,
+  organizationId: string,
+  requestId: string,
+  reason?: string,
+  meta: { requestId?: string; ipAddress?: string; userAgent?: string } = {},
+) {
+  const orgObjectId = toObjectId(organizationId, 'organizationId')
+  const request = await CourseRequestModel.findOne({
+    _id: toObjectId(requestId, 'requestId'),
+    organizationId: orgObjectId,
+  })
+  if (!request) throw new AppError(404, 'Course request not found.', 'NOT_FOUND')
+  if (request.status === 'approved' || request.status === 'rejected') {
+    throw new AppError(409, 'This course request has already been decided.', 'ALREADY_DECIDED')
+  }
+
+  request.status = 'rejected'
+  request.activeEmployeeUserId = undefined
+  request.decidedAt = new Date()
+  request.decisionReason = reason?.trim() || undefined
+  await request.save()
+  emitCourseRequestUpdate(request)
+
+  await createNotification({
+    organizationId: orgObjectId,
+    recipientUserId: request.employeeUserId,
+    ...(request.employeeMembershipId ? { recipientMembershipId: request.employeeMembershipId } : {}),
+    type: 'course.rejected',
+    title: 'Course request declined',
+    message: request.decisionReason || 'Your course request was declined.',
+    entityType: 'course_request',
+    entityId: request._id.toString(),
+  })
+
+  await recordAuditLog({
+    scope: 'organization',
+    organizationId: orgObjectId,
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'course.request_rejected',
+    targetType: 'course_request',
+    targetId: request._id.toString(),
+    reason: request.decisionReason,
+    ...meta,
+  })
+
+  await recordActivityEvent({
+    scope: 'organization',
+    organizationId: orgObjectId,
+    actorUserId: actor.userId,
+    actorMembershipId: actor.membership?._id,
+    actorName: actor.fullName,
+    action: 'course.request_rejected',
+    entityType: 'course_request',
+    entityId: request._id.toString(),
+    summary: `${actor.fullName} declined a course request`,
+  })
+
+  return (await serializeRequests([request]))[0]
+}

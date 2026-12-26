@@ -105,6 +105,7 @@ export default function SuperadminDashboardPage() {
   const [inviteStatusFilter, setInviteStatusFilter] = useState<string>('all')
   const [auditScopeFilter, setAuditScopeFilter] = useState<'all' | 'platform' | 'organization'>('all')
   const [dialog, setDialog] = useState<'organization' | 'invite' | 'plan' | null>(null)
+  const [decliningRequest, setDecliningRequest] = useState<CourseRequestRecord | null>(null)
   const [editingOrg, setEditingOrg] = useState<OrganizationRecord | null>(null)
   const [editingPerson, setEditingPerson] = useState<{
     id: string
@@ -700,6 +701,23 @@ export default function SuperadminDashboardPage() {
     }
   }
 
+  async function handleDeclineCourseRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!decliningRequest) return
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
+    setBusy(true)
+    try {
+      await courseService.declinePlatformRequest(decliningRequest.id, reason || undefined)
+      setDecliningRequest(null)
+      showNotice(`Declined course request from ${decliningRequest.employee.fullName}.`)
+      void refreshSlices(['courseRequests', 'logs'])
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not decline course request.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (access === 'checking') {
     return (
       <CommandCheckingScreen
@@ -970,12 +988,52 @@ export default function SuperadminDashboardPage() {
             busy={busy}
             onSelectOrganization={(requestId, organizationId) => setRouteOrganizationIds((current) => ({ ...current, [requestId]: organizationId }))}
             onRoute={handleRouteCourseRequest}
+            onDecline={setDecliningRequest}
             onSavePrice={handleCoursePrice}
             onCreateCourse={handleCreateCourse}
             onToggleActive={handleCourseActive}
           />
         )}
       </CommandShell>
+
+      {decliningRequest && (
+        <CommandModal
+          eyebrow="Course Request Decision"
+          title={`Decline ${decliningRequest.course?.name ?? 'Course Request'}`}
+          titleId="superadmin-decline-course-title"
+          subtitle={`${decliningRequest.employee.fullName} · ${decliningRequest.employee.email}`}
+          onClose={() => setDecliningRequest(null)}
+        >
+          <form onSubmit={(e) => void handleDeclineCourseRequest(e)} className="mt-4 space-y-4">
+            <label className="block text-[11px] font-semibold text-text">
+              Reason (optional, visible to the employee)
+              <textarea
+                name="reason"
+                rows={3}
+                maxLength={500}
+                placeholder="e.g. No open seat for this course cycle — please select another track."
+                className="sr-input mt-1.5 block w-full rounded-xl border border-border p-3 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setDecliningRequest(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                {busy ? 'Declining…' : 'Decline request'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
+      )}
 
       {dialog && (
         <CommandModalForm
@@ -2425,6 +2483,7 @@ function CoursesAndRequestsView({
   busy,
   onSelectOrganization,
   onRoute,
+  onDecline,
   onSavePrice,
   onCreateCourse,
   onToggleActive,
@@ -2436,6 +2495,7 @@ function CoursesAndRequestsView({
   busy: boolean
   onSelectOrganization: (requestId: string, organizationId: string) => void
   onRoute: (request: CourseRequestRecord) => void
+  onDecline: (request: CourseRequestRecord) => void
   onSavePrice: (courseId: string, priceAmount: number | null) => void
   onCreateCourse: (event: FormEvent<HTMLFormElement>) => void
   onToggleActive: (course: CourseRecord) => void
@@ -2455,6 +2515,7 @@ function CoursesAndRequestsView({
   const pendingRoutingCount = requests.filter((r) => r.status === 'pending_routing').length
   const pendingManagerCount = requests.filter((r) => r.status === 'pending_manager').length
   const approvedCount = requests.filter((r) => r.status === 'approved').length
+  const rejectedCount = requests.filter((r) => r.status === 'rejected').length
 
   const filteredRequests = requests.filter((r) => {
     if (requestFilter !== 'all' && r.status !== requestFilter) return false
@@ -2607,7 +2668,7 @@ function CoursesAndRequestsView({
               ['pending_routing', `Needs Routing (${pendingRoutingCount})`],
               ['pending_manager', `With Manager (${pendingManagerCount})`],
               ['approved', `Assigned (${approvedCount})`],
-              ['rejected', 'Declined'],
+              ['rejected', `Declined (${rejectedCount})`],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -2676,6 +2737,11 @@ function CoursesAndRequestsView({
                             Manager: {request.manager.fullName}
                           </span>
                         )}
+                        {request.status === 'rejected' && request.decisionReason && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 font-medium text-rose-700">
+                            Reason: {request.decisionReason}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2699,10 +2765,18 @@ function CoursesAndRequestsView({
                       >
                         Route request
                       </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onDecline(request)}
+                        className="h-10 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
                     </div>
                   ) : (
                     <div className="shrink-0">
-                      <CommandStatusPill value={request.status.replaceAll('_', ' ')} />
+                      <CommandStatusPill value={request.status === 'rejected' ? 'declined' : request.status.replaceAll('_', ' ')} />
                     </div>
                   )}
                 </div>

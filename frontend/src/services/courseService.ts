@@ -26,6 +26,11 @@ export const courseService = {
       `/platform/course-requests/${encodeURIComponent(requestId)}/route`,
       { method: 'POST', body: { organizationId } },
     ),
+  declinePlatformRequest: (requestId: string, reason?: string) =>
+    apiRequest<{ request: CourseRequestRecord }>(
+      `/platform/course-requests/${encodeURIComponent(requestId)}/decline`,
+      { method: 'POST', body: reason ? { reason } : {} },
+    ),
   organizationRequests: (organizationId: string) =>
     apiRequest<{ items: CourseRequestRecord[] }>(
       `/organizations/${encodeURIComponent(organizationId)}/course-requests?limit=100`,
@@ -34,6 +39,11 @@ export const courseService = {
     apiRequest<{ request: CourseRequestRecord }>(
       `/organizations/${encodeURIComponent(organizationId)}/course-requests/${encodeURIComponent(requestId)}/assign-manager`,
       { method: 'POST', body: { managerMembershipId } },
+    ),
+  declineOrganizationRequest: (organizationId: string, requestId: string, reason?: string) =>
+    apiRequest<{ request: CourseRequestRecord }>(
+      `/organizations/${encodeURIComponent(organizationId)}/course-requests/${encodeURIComponent(requestId)}/decline`,
+      { method: 'POST', body: reason ? { reason } : {} },
     ),
   managerRequests: () => apiRequest<{ items: CourseRequestRecord[] }>('/manager/course-requests'),
   decide: (requestId: string, decision: 'approve' | 'reject', reason?: string) =>

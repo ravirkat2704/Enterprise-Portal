@@ -107,6 +107,7 @@ export default function AdminDashboardPage() {
   const [editingMember, setEditingMember] = useState<OrgMember | null>(null)
   const [editingDepartment, setEditingDepartment] = useState<DepartmentRecord | null>(null)
   const [editingTeam, setEditingTeam] = useState<TeamRecord | null>(null)
+  const [decliningCourseRequest, setDecliningCourseRequest] = useState<CourseRequestRecord | null>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [documentsProject, setDocumentsProject] = useState<ProjectRecord | null>(null)
   const [discussionProject, setDiscussionProject] = useState<ProjectRecord | null>(null)
@@ -547,6 +548,23 @@ export default function AdminDashboardPage() {
     }
   }
 
+  async function handleDeclineCourseRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!decliningCourseRequest) return
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
+    setBusy(true)
+    try {
+      await courseService.declineOrganizationRequest(orgId, decliningCourseRequest.id, reason || undefined)
+      setDecliningCourseRequest(null)
+      showNotice(`Declined course request from ${decliningCourseRequest.employee.fullName}.`)
+      await courseService.organizationRequests(orgId).then((result) => setCourseRequests(result.items))
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not decline course request.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleUpdateManagerDomains(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!editingManager) return
@@ -858,6 +876,7 @@ export default function AdminDashboardPage() {
             requests={courseRequests}
             managers={members.filter((member) => member.role === 'manager' && member.status === 'active')}
             onAssign={handleAssignCourseManager}
+            onDecline={setDecliningCourseRequest}
           />
         )}
         {section === 'Reports' && <AdminReports busy={busy} onExport={handleExport} />}
@@ -875,6 +894,45 @@ export default function AdminDashboardPage() {
         )}
         {section === 'Activity' && <AdminActivity activity={activity} />}
       </CommandShell>
+
+      {decliningCourseRequest && (
+        <CommandModal
+          eyebrow="Course Request Decision"
+          title={`Decline ${decliningCourseRequest.course?.name ?? 'Course Request'}`}
+          titleId="admin-decline-course-title"
+          subtitle={`${decliningCourseRequest.employee.fullName} · ${decliningCourseRequest.employee.email}`}
+          onClose={() => setDecliningCourseRequest(null)}
+        >
+          <form onSubmit={(e) => void handleDeclineCourseRequest(e)} className="mt-4 space-y-4">
+            <label className="block text-[11px] font-semibold text-text">
+              Reason (optional, visible to the employee)
+              <textarea
+                name="reason"
+                rows={3}
+                maxLength={500}
+                placeholder="e.g. No active manager available for this track right now."
+                className="sr-input mt-1.5 block w-full rounded-xl border border-border p-3 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setDecliningCourseRequest(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                {busy ? 'Declining…' : 'Decline request'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
+      )}
 
       {dialog && (
         <AdminDialog
@@ -2218,10 +2276,12 @@ function OrganizationCourseRequestsView({
   requests,
   managers,
   onAssign,
+  onDecline,
 }: {
   requests: CourseRequestRecord[]
   managers: OrgMember[]
   onAssign: (request: CourseRequestRecord, managerMembershipId: string) => void
+  onDecline: (request: CourseRequestRecord) => void
 }) {
   const [selectedManagers, setSelectedManagers] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
@@ -2241,6 +2301,7 @@ function OrganizationCourseRequestsView({
   const needsActionCount = requests.filter(needsAction).length
   const withManagerCount = requests.filter((r) => r.status === 'pending_manager' && r.managerIsAssignable !== false).length
   const approvedCount = requests.filter((r) => r.status === 'approved').length
+  const rejectedCount = requests.filter((r) => r.status === 'rejected').length
 
   const filteredRequests = requests.filter((request) => {
     if (filter === 'needs_action' && !needsAction(request)) return false
@@ -2285,7 +2346,7 @@ function OrganizationCourseRequestsView({
             ['needs_action', `Needs Action (${needsActionCount})`],
             ['pending_manager', `With Manager (${withManagerCount})`],
             ['approved', `Assigned (${approvedCount})`],
-            ['rejected', 'Declined'],
+            ['rejected', `Declined (${rejectedCount})`],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -2354,6 +2415,11 @@ function OrganizationCourseRequestsView({
                           No active manager has this course domain yet.
                         </span>
                       )}
+                      {request.status === 'rejected' && request.decisionReason && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 font-medium text-rose-700">
+                          Reason: {request.decisionReason}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2376,6 +2442,13 @@ function OrganizationCourseRequestsView({
                       className="sr-btn-primary h-10 shrink-0 rounded-xl px-4 text-xs font-semibold disabled:opacity-50"
                     >
                       {request.status === 'pending_routing' ? 'Assign manager' : 'Reassign manager'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDecline(request)}
+                      className="h-10 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                    >
+                      Decline
                     </button>
                   </div>
                 ) : (
