@@ -2286,6 +2286,8 @@ function OrganizationCourseRequestsView({
   const [selectedManagers, setSelectedManagers] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'all' | 'needs_action' | 'pending_manager' | 'approved' | 'rejected'>('all')
+  const [page, setPage] = useState(1)
+  const pageSize = 6
 
   const statusLabel: Record<CourseRequestRecord['status'], string> = {
     pending_routing: 'Needs manager assignment',
@@ -2318,6 +2320,10 @@ function OrganizationCourseRequestsView({
     )
   })
 
+  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const paginatedRequests = filteredRequests.slice((safePage - 1) * pageSize, safePage * pageSize)
+
   return (
     <CommandCard
       title="Organization Course Requests"
@@ -2335,7 +2341,10 @@ function OrganizationCourseRequestsView({
           <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setPage(1)
+            }}
             placeholder="Search employee, course, or manager..."
             className="sr-input h-9 w-full rounded-xl border border-border pl-9 pr-3 text-xs"
           />
@@ -2351,7 +2360,10 @@ function OrganizationCourseRequestsView({
             <button
               key={key}
               type="button"
-              onClick={() => setFilter(key)}
+              onClick={() => {
+                setFilter(key)
+                setPage(1)
+              }}
               className={
                 'rounded-full px-3 py-1.5 text-[11px] font-semibold transition ' +
                 (filter === key
@@ -2367,7 +2379,7 @@ function OrganizationCourseRequestsView({
 
       <div className="apple-glass-stage m-4">
         <div className="space-y-3">
-          {filteredRequests.map((request) => {
+          {paginatedRequests.map((request) => {
             const courseDomain = request.course?.code
             const matchingManagers = managers.filter((manager) => courseDomain && manager.courseDomains?.includes(courseDomain))
             const requiresAssignment = needsAction(request)
@@ -2465,6 +2477,34 @@ function OrganizationCourseRequestsView({
             />
           )}
         </div>
+        {filteredRequests.length > pageSize && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/60 pt-3 text-xs text-muted">
+            <span>
+              Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRequests.length)} of {filteredRequests.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+              >
+                Previous
+              </button>
+              <span className="font-semibold text-text tabular-nums">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </CommandCard>
   )
