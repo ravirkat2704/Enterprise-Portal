@@ -11,7 +11,7 @@ export const authInputClass =
   'min-h-11 w-full rounded-xl border border-[#cbd5e1] bg-white/95 px-3.5 py-2.5 text-sm leading-normal text-[#0f172a] outline-none transition-all duration-150 placeholder:text-[#64748b] hover:border-[#93c5fd] focus:border-[#2563eb] focus:bg-white focus:ring-4 focus:ring-[#3b82f6]/15 disabled:cursor-not-allowed disabled:opacity-50'
 
 export const authPrimaryButtonClass =
-  'group inline-flex h-11 w-full items-center justify-between rounded-xl bg-gradient-to-r from-[#1d4ed8] via-[#2563eb] to-[#0ea5e9] px-4 text-sm font-semibold text-white shadow-[0_10px_28px_-6px_rgba(37,99,235,0.5)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_-6px_rgba(37,99,235,0.6)] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60'
+  'group inline-flex h-11 w-full items-center justify-between rounded-xl bg-gradient-to-r from-[#1d4ed8] via-[#2563eb] to-[#0ea5e9] px-4 text-sm font-semibold text-white shadow-[0_10px_28px_-6px_rgba(37,99,235,0.5)] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_-6px_rgba(37,99,235,0.6)] active:translate-y-0 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 disabled:blur-[1px]'
 
 type AuthNoticeProps = {
   variant: 'error' | 'success'
@@ -73,7 +73,7 @@ export function AuthPasswordField({
   id,
   label,
   rightSlot,
-  validHighlight = false,
+  validHighlight,
   className,
   ...props
 }: AuthPasswordFieldProps) {
@@ -95,6 +95,8 @@ export function AuthPasswordField({
             authInputClass,
             'pr-11',
             validHighlight && 'border-emerald-500 focus:border-emerald-600 focus:ring-emerald-500/20',
+            validHighlight === false && Boolean(props.value) &&
+              'border-rose-500 hover:border-rose-500 focus:border-rose-600 focus:ring-rose-500/20',
             className,
           )}
           {...props}
