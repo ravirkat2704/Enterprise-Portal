@@ -105,6 +105,7 @@ export default function SuperadminDashboardPage() {
   const [inviteStatusFilter, setInviteStatusFilter] = useState<string>('all')
   const [auditScopeFilter, setAuditScopeFilter] = useState<'all' | 'platform' | 'organization'>('all')
   const [dialog, setDialog] = useState<'organization' | 'invite' | 'plan' | null>(null)
+  const [decliningRequest, setDecliningRequest] = useState<CourseRequestRecord | null>(null)
   const [editingOrg, setEditingOrg] = useState<OrganizationRecord | null>(null)
   const [editingPerson, setEditingPerson] = useState<{
     id: string
@@ -986,13 +987,52 @@ export default function SuperadminDashboardPage() {
             busy={busy}
             onSelectOrganization={(requestId, organizationId) => setRouteOrganizationIds((current) => ({ ...current, [requestId]: organizationId }))}
             onRoute={handleRouteCourseRequest}
-            onDecline={handleDeclineCourseRequest}
+            onDecline={setDecliningRequest}
             onSavePrice={handleCoursePrice}
             onCreateCourse={handleCreateCourse}
             onToggleActive={handleCourseActive}
           />
         )}
       </CommandShell>
+
+      {decliningRequest && (
+        <CommandModal
+          eyebrow="Course Request Decision"
+          title={`Decline ${decliningRequest.course?.name ?? 'Course Request'}`}
+          titleId="superadmin-decline-course-title"
+          subtitle={`${decliningRequest.employee.fullName} · ${decliningRequest.employee.email}`}
+          onClose={() => setDecliningRequest(null)}
+        >
+          <form onSubmit={(e) => void handleDeclineCourseRequest(e)} className="mt-4 space-y-4">
+            <label className="block text-[11px] font-semibold text-text">
+              Reason (optional, visible to the employee)
+              <textarea
+                name="reason"
+                rows={3}
+                maxLength={500}
+                placeholder="e.g. No open seat for this course cycle — please select another track."
+                className="sr-input mt-1.5 block w-full rounded-xl border border-border p-3 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setDecliningRequest(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                {busy ? 'Declining…' : 'Decline request'}
+              </button>
+            </div>
+          </form>
+        </CommandModal>
+      )}
 
       {dialog && (
         <CommandModalForm
@@ -2461,6 +2501,8 @@ function CoursesAndRequestsView({
 }) {
   const [requestQuery, setRequestQuery] = useState('')
   const [requestFilter, setRequestFilter] = useState<'all' | CourseRequestRecord['status']>('all')
+  const [requestPage, setRequestPage] = useState(1)
+  const pageSize = 6
 
   const formatPrice = (course: CourseRecord) => course.priceAmount === null
     ? 'Price required'
@@ -2474,6 +2516,7 @@ function CoursesAndRequestsView({
   const pendingRoutingCount = requests.filter((r) => r.status === 'pending_routing').length
   const pendingManagerCount = requests.filter((r) => r.status === 'pending_manager').length
   const approvedCount = requests.filter((r) => r.status === 'approved').length
+  const rejectedCount = requests.filter((r) => r.status === 'rejected').length
 
   const filteredRequests = requests.filter((r) => {
     if (requestFilter !== 'all' && r.status !== requestFilter) return false
@@ -2481,11 +2524,21 @@ function CoursesAndRequestsView({
     if (!q) return true
     return (
       (r.course?.name ?? '').toLowerCase().includes(q) ||
+      requestMatchesQuery(r, q)
+    )
+  })
+
+  function requestMatchesQuery(r: CourseRequestRecord, q: string) {
+    return (
       r.employee.fullName.toLowerCase().includes(q) ||
       r.employee.email.toLowerCase().includes(q) ||
       (r.organization?.name ?? '').toLowerCase().includes(q)
     )
-  })
+  }
+
+  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / pageSize))
+  const safePage = Math.min(requestPage, totalPages)
+  const paginatedRequests = filteredRequests.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
     <div className="space-y-6">
@@ -2615,7 +2668,10 @@ function CoursesAndRequestsView({
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
             <input
               value={requestQuery}
-              onChange={(event) => setRequestQuery(event.target.value)}
+              onChange={(event) => {
+                setRequestQuery(event.target.value)
+                setRequestPage(1)
+              }}
               placeholder="Search employee, course, or org..."
               className="sr-input h-9 w-full rounded-xl border border-border pl-9 pr-3 text-xs"
             />
@@ -2626,12 +2682,15 @@ function CoursesAndRequestsView({
               ['pending_routing', `Needs Routing (${pendingRoutingCount})`],
               ['pending_manager', `With Manager (${pendingManagerCount})`],
               ['approved', `Assigned (${approvedCount})`],
-              ['rejected', 'Declined'],
+              ['rejected', `Declined (${rejectedCount})`],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setRequestFilter(key)}
+                onClick={() => {
+                  setRequestFilter(key)
+                  setRequestPage(1)
+                }}
                 className={
                   'rounded-full px-3 py-1.5 text-[11px] font-semibold transition ' +
                   (requestFilter === key
@@ -2647,7 +2706,7 @@ function CoursesAndRequestsView({
 
         <div className="apple-glass-stage m-4">
           <div className="space-y-3">
-            {filteredRequests.map((request) => {
+            {paginatedRequests.map((request) => {
               const needsRoute = !request.organization && request.status === 'pending_routing'
               const initials = request.employee.fullName
                 .split(' ')
@@ -2695,6 +2754,11 @@ function CoursesAndRequestsView({
                             Manager: {request.manager.fullName}
                           </span>
                         )}
+                        {request.status === 'rejected' && request.decisionReason && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 font-medium text-rose-700">
+                            Reason: {request.decisionReason}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2722,24 +2786,14 @@ function CoursesAndRequestsView({
                         type="button"
                         disabled={busy}
                         onClick={() => onDecline(request)}
-                        className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 disabled:opacity-50"
+                        className="h-10 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                       >
-                        <Ban className="size-3.5" /> Decline
+                        Decline
                       </button>
                     </div>
                   ) : (
-                    <div className="flex shrink-0 items-center gap-2">
-                      <CommandStatusPill value={request.status.replaceAll('_', ' ')} />
-                      {(request.status === 'pending_routing' || request.status === 'pending_manager') && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onDecline(request)}
-                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 disabled:opacity-50"
-                        >
-                          <Ban className="size-3.5" /> Decline
-                        </button>
-                      )}
+                    <div className="shrink-0">
+                      <CommandStatusPill value={request.status === 'rejected' ? 'declined' : request.status.replaceAll('_', ' ')} />
                     </div>
                   )}
                 </div>
@@ -2751,6 +2805,34 @@ function CoursesAndRequestsView({
               />
             )}
           </div>
+          {filteredRequests.length > pageSize && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/60 pt-3 text-xs text-muted">
+              <span>
+                Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRequests.length)} of {filteredRequests.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setRequestPage((p) => Math.max(1, p - 1))}
+                  className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+                >
+                  Previous
+                </button>
+                <span className="font-semibold text-text tabular-nums">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setRequestPage((p) => Math.min(totalPages, p + 1))}
+                  className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </CommandCard>
     </div>

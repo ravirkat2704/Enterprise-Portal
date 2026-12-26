@@ -14,7 +14,7 @@ const envSchema = z.object({
   SUPERADMIN_PASSWORD: z.string().optional(),
   SUPERADMIN_NAME: z.string().default('Platform Superadmin'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
-  EMAIL_APP_URL: z.string().url().default('https://enterprise-portal-frontend.onrender.com/login'),
+  EMAIL_APP_URL: z.string().url().default('https://enterprise-portal-frontend.onrender.com'),
   CORS_ORIGINS: z.string().default('http://127.0.0.1:5173'),
   INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(48),
   DEFAULT_ORGANIZATION_SIGNUP: z.enum(['invite-only', 'open']).default('invite-only'),
