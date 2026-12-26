@@ -384,6 +384,65 @@ export async function routeCourseRequestToOrganization(
   return (await serializeRequests([request]))[0]
 }
 
+export async function declinePlatformCourseRequest(
+  actor: AuthContext,
+  requestId: string,
+  reason?: string,
+  meta: { requestId?: string; ipAddress?: string; userAgent?: string } = {},
+) {
+  const request = await CourseRequestModel.findById(toObjectId(requestId, 'requestId'))
+  if (!request) throw new AppError(404, 'Course request not found.', 'NOT_FOUND')
+  if (request.status !== 'pending_routing' && request.status !== 'pending_manager') {
+    throw new AppError(409, 'Only pending course requests can be declined.', 'INVALID_STATUS')
+  }
+
+  const course = await CourseModel.findById(request.courseId).select('name').lean()
+  const decisionReason = reason?.trim() || undefined
+  request.status = 'rejected'
+  request.activeEmployeeUserId = undefined
+  request.decidedAt = new Date()
+  request.decisionReason = decisionReason
+  await request.save()
+  emitCourseRequestUpdate(request)
+
+  await createNotification({
+    ...(request.organizationId ? { organizationId: request.organizationId } : {}),
+    recipientUserId: request.employeeUserId,
+    ...(request.employeeMembershipId ? { recipientMembershipId: request.employeeMembershipId } : {}),
+    type: 'course.rejected',
+    title: 'Course request declined',
+    message: decisionReason || `Your ${course?.name ?? 'course'} request was declined by the platform administrator.`,
+    entityType: 'course_request',
+    entityId: request._id.toString(),
+  })
+  await recordAuditLog({
+    scope: 'platform',
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: 'course.request_rejected',
+    targetType: 'course_request',
+    targetId: request._id.toString(),
+    reason: decisionReason,
+    metadata: {
+      employeeUserId: request.employeeUserId.toString(),
+      organizationId: request.organizationId?.toString(),
+    },
+    ...meta,
+  })
+  await recordActivityEvent({
+    scope: 'platform',
+    actorUserId: actor.userId,
+    actorName: actor.fullName,
+    action: 'course.request_rejected',
+    entityType: 'course_request',
+    entityId: request._id.toString(),
+    summary: `${actor.fullName} declined a ${course?.name ?? 'course'} request for ${request.employeeUserId.toString()}`,
+    ...(request.organizationId ? { organizationId: request.organizationId } : {}),
+  })
+  return (await serializeRequests([request]))[0]
+}
+
 export async function listOrganizationCourseRequests(organizationId: string, query: Record<string, unknown>) {
   const orgId = toObjectId(organizationId, 'organizationId')
   const { page, limit, skip } = parsePagination(query, { allowedSortFields: ['createdAt'], defaultSortBy: 'createdAt' })
