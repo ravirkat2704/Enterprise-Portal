@@ -198,13 +198,15 @@ function wrapEnterpriseEmailText(bodyText: string): string {
     '',
     '------------------------------------------------------------',
     'Enterprise Project & Team Management Platform',
-    appUrl,
+    appUrl.replace(/^https?:\/\//i, ''),
   ].join('\n')
 }
 
 function wrapEnterpriseEmailHtml(bodyHtml: string, subject: string): string {
   const safeSubject = escapeHtml(subject)
-  const safeAppUrl = escapeHtml(getEnv().EMAIL_APP_URL.replace(/\/+$/, ''))
+  const appUrl = getEnv().EMAIL_APP_URL.replace(/\/+$/, '')
+  const safeAppUrl = escapeHtml(appUrl)
+  const safeAppLabel = escapeHtml(appUrl.replace(/^https?:\/\//i, ''))
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -273,7 +275,7 @@ function wrapEnterpriseEmailHtml(bodyHtml: string, subject: string): string {
                   </tr>
                   <tr>
                     <td style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;color:#cbd5e1;">
-                      <a href="${safeAppUrl}" style="display:inline-block;color:#93c5fd;font-weight:700;text-decoration:underline;">${safeAppUrl}</a>
+                      <a href="${safeAppUrl}" style="display:inline-block;color:#93c5fd;font-weight:700;text-decoration:underline;">${safeAppLabel}</a>
                     </td>
                   </tr>
                 </table>
