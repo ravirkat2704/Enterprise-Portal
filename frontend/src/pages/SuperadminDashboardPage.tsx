@@ -701,15 +701,18 @@ export default function SuperadminDashboardPage() {
     }
   }
 
-  async function handleDeclineCourseRequest(request: CourseRequestRecord) {
-    if (!window.confirm(`Decline the ${request.course?.name ?? 'course'} request from ${request.employee.fullName}?`)) return
-    const reason = window.prompt('Optional reason to share with the employee. Choose Cancel to decline without a reason:')
+  async function handleDeclineCourseRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!decliningRequest) return
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
     setBusy(true)
     try {
-      const result = await courseService.declinePlatformRequest(request.id, reason?.trim())
-      setCourseRequests((current) => current.map((item) => item.id === request.id ? result.request : item))
-      showNotice(`Course request from ${request.employee.fullName} declined.`)
-      await refreshSlices(['courseRequests', 'logs'])
+      const result = await courseService.declinePlatformRequest(decliningRequest.id, reason || undefined)
+      setCourseRequests((current) => current.map((item) => (item.id === decliningRequest.id ? result.request : item)))
+      const employeeName = decliningRequest.employee.fullName
+      setDecliningRequest(null)
+      showNotice(`Declined course request from ${employeeName}.`)
+      void refreshSlices(['courseRequests', 'logs'])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not decline course request.')
     } finally {
