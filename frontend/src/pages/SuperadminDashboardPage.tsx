@@ -2502,6 +2502,8 @@ function CoursesAndRequestsView({
 }) {
   const [requestQuery, setRequestQuery] = useState('')
   const [requestFilter, setRequestFilter] = useState<'all' | CourseRequestRecord['status']>('all')
+  const [requestPage, setRequestPage] = useState(1)
+  const pageSize = 6
 
   const formatPrice = (course: CourseRecord) => course.priceAmount === null
     ? 'Price required'
@@ -2523,11 +2525,21 @@ function CoursesAndRequestsView({
     if (!q) return true
     return (
       (r.course?.name ?? '').toLowerCase().includes(q) ||
+      requestMatchesQuery(r, q)
+    )
+  })
+
+  function requestMatchesQuery(r: CourseRequestRecord, q: string) {
+    return (
       r.employee.fullName.toLowerCase().includes(q) ||
       r.employee.email.toLowerCase().includes(q) ||
       (r.organization?.name ?? '').toLowerCase().includes(q)
     )
-  })
+  }
+
+  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / pageSize))
+  const safePage = Math.min(requestPage, totalPages)
+  const paginatedRequests = filteredRequests.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
     <div className="space-y-6">
@@ -2657,7 +2669,10 @@ function CoursesAndRequestsView({
             <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
             <input
               value={requestQuery}
-              onChange={(event) => setRequestQuery(event.target.value)}
+              onChange={(event) => {
+                setRequestQuery(event.target.value)
+                setRequestPage(1)
+              }}
               placeholder="Search employee, course, or org..."
               className="sr-input h-9 w-full rounded-xl border border-border pl-9 pr-3 text-xs"
             />
@@ -2673,7 +2688,10 @@ function CoursesAndRequestsView({
               <button
                 key={key}
                 type="button"
-                onClick={() => setRequestFilter(key)}
+                onClick={() => {
+                  setRequestFilter(key)
+                  setRequestPage(1)
+                }}
                 className={
                   'rounded-full px-3 py-1.5 text-[11px] font-semibold transition ' +
                   (requestFilter === key
@@ -2689,7 +2707,7 @@ function CoursesAndRequestsView({
 
         <div className="apple-glass-stage m-4">
           <div className="space-y-3">
-            {filteredRequests.map((request) => {
+            {paginatedRequests.map((request) => {
               const needsRoute = !request.organization && request.status === 'pending_routing'
               const initials = request.employee.fullName
                 .split(' ')
@@ -2788,6 +2806,34 @@ function CoursesAndRequestsView({
               />
             )}
           </div>
+          {filteredRequests.length > pageSize && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/60 pt-3 text-xs text-muted">
+              <span>
+                Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRequests.length)} of {filteredRequests.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setRequestPage((p) => Math.max(1, p - 1))}
+                  className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+                >
+                  Previous
+                </button>
+                <span className="font-semibold text-text tabular-nums">
+                  Page {safePage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setRequestPage((p) => Math.min(totalPages, p + 1))}
+                  className="sr-btn-glass rounded-lg px-3 py-1.5 text-xs font-semibold text-text disabled:opacity-45"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </CommandCard>
     </div>
