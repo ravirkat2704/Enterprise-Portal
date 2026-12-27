@@ -27,13 +27,14 @@
 
 .sr-card {
   position: relative;
+  contain: layout style;
   border: 1px solid #d8e3f2;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.92) 100%);
   backdrop-filter: blur(12px);
   box-shadow:
     0 8px 26px -6px rgba(15, 23, 42, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  transition: border-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
+  transition: border-color 160ms ease-out, box-shadow 160ms ease-out;
 }
 
 .sr-card:hover {
@@ -46,7 +47,7 @@
   position: relative;
   overflow: hidden;
   border-radius: 1rem;
-  padding: 1.5rem 1.75rem;
+  padding: 1.125rem 1.125rem;
   border: 1px solid rgba(96, 165, 250, 0.28);
   background:
     radial-gradient(ellipse 55% 90% at 92% 15%, rgba(56, 189, 248, 0.2), transparent 60%),
@@ -56,6 +57,36 @@
   box-shadow:
     0 16px 36px -10px rgba(15, 23, 42, 0.42),
     0 0 28px -8px rgba(59, 130, 246, 0.28);
+}
+
+@media (min-width: 640px) {
+  .sr-hero-banner {
+    padding: 1.5rem 1.75rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .sr-topbar,
+  .sr-card,
+  .apple-glass,
+  .apple-glass-pill {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .sr-topbar {
+    background-color: #ffffff;
+  }
+
+  .sr-card,
+  .apple-glass {
+    background: #ffffff;
+    box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.06);
+  }
+
+  .apple-glass:hover {
+    transform: none;
+  }
 }
 
 .sr-hero-banner * {
@@ -236,6 +267,7 @@
 
 .apple-glass {
   position: relative;
+  contain: layout style;
   border: 1px solid rgba(255, 255, 255, 0.85);
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.48) 100%);
   backdrop-filter: blur(24px) saturate(180%);

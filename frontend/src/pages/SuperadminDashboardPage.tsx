@@ -1846,14 +1846,14 @@ function HierarchyView({
                 </button>
                 {isOpen && (
                   <div className="sr-enter overflow-hidden border-t border-border">
-                    <div className="ml-6 border-l-2 border-border py-2 pl-4 pr-3">
+                    <div className="ml-3 border-l-2 border-border py-2 pl-3 pr-2 sm:ml-6 sm:pl-4 sm:pr-3">
                       {org.members.length === 0 ? (
                         <p className="py-2 text-xs text-muted">No members assigned yet.</p>
                       ) : (
                         org.members.map((m) => (
                           <div
                             key={m.membershipId}
-                            className="my-1.5 flex items-center gap-3 rounded-xl px-2.5 py-2 transition hover:bg-surface"
+                            className="my-1.5 flex flex-wrap items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-surface sm:flex-nowrap sm:gap-3 sm:px-2.5"
                           >
                             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-teal-100 to-purple-100 text-[10px] font-bold text-text">
                               {(m.fullName || 'U').slice(0, 2).toUpperCase()}
@@ -2101,14 +2101,14 @@ function AuditLogView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-surface p-1">
+        <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 sm:w-auto">
           {(['all', 'platform', 'organization'] as const).map((sc) => (
             <button
               key={sc}
               type="button"
               onClick={() => setScopeFilter(sc)}
               className={
-                'rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ' +
+                'shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ' +
                 (scopeFilter === sc
                   ? 'bg-primary text-white shadow-xs'
                   : 'text-text hover:bg-bg')
@@ -2366,8 +2366,8 @@ function SettingsView({
     <div className="grid gap-5 xl:grid-cols-2">
       <CommandCard title="Platform Policy Controls" subtitle="Persisted in PlatformSettings">
         <div className="divide-y divide-border px-5">
-          <div className="flex items-center justify-between gap-4 py-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div className="min-w-0">
               <b className="block text-xs text-text">Organization sign-up policy</b>
               <small className="text-[11px] text-muted">
                 Current: <span className="font-semibold text-primary">{settings?.organizationSignup ?? 'open'}</span>
@@ -2380,13 +2380,13 @@ function SettingsView({
                     settings?.organizationSignup === 'open' ? 'invite-only' : 'open',
                 })
               }
-              className="sr-btn-glass rounded-xl px-3.5 py-2 text-[11px] font-semibold text-text"
+              className="sr-btn-glass shrink-0 rounded-xl px-3.5 py-2 text-[11px] font-semibold text-text"
             >
               {settings?.organizationSignup === 'open' ? 'Set invite-only' : 'Set open'}
             </button>
           </div>
-          <div className="flex items-center justify-between gap-4 py-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div className="min-w-0">
               <b className="block text-xs text-text">Default account status</b>
               <small className="text-[11px] text-muted">
                 Current: <span className="font-semibold text-primary">{settings?.defaultAccountStatus ?? 'active'}</span>
@@ -2399,13 +2399,13 @@ function SettingsView({
                     settings?.defaultAccountStatus === 'pending' ? 'active' : 'pending',
                 })
               }
-              className="sr-btn-glass rounded-xl px-3.5 py-2 text-[11px] font-semibold text-text"
+              className="sr-btn-glass shrink-0 rounded-xl px-3.5 py-2 text-[11px] font-semibold text-text"
             >
               Toggle
             </button>
           </div>
-          <div className="flex items-center justify-between gap-4 py-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div className="min-w-0">
               <b className="block text-xs text-text">Audit retention window</b>
               <small className="text-[11px] text-muted">
                 Current: <span className="font-semibold text-primary">{settings?.auditRetentionMonths ?? 12} months</span>
@@ -2417,7 +2417,7 @@ function SettingsView({
                   auditRetentionMonths: (settings?.auditRetentionMonths ?? 12) === 12 ? 24 : 12,
                 })
               }
-              className="sr-btn-glass rounded-xl px-3.5 py-2 text-[11px] font-semibold text-text"
+              className="sr-btn-glass shrink-0 rounded-xl px-3.5 py-2 text-[11px] font-semibold text-text"
             >
               Switch 12/24m
             </button>

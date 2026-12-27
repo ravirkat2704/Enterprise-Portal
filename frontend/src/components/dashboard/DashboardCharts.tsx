@@ -286,9 +286,9 @@ export function GlassBarChart({
             key={item.label}
             className="group rounded-lg border border-transparent px-2 py-1.5 transition hover:border-border hover:bg-bg/60"
           >
-            <div className="flex items-center justify-between text-xs">
-              <span className="truncate font-medium text-text">{item.label}</span>
-              <span className="rounded-full bg-bg px-2 py-0.5 text-[11px] font-semibold text-text tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="min-w-0 truncate font-medium text-text">{item.label}</span>
+              <span className="shrink-0 rounded-full bg-bg px-2 py-0.5 text-[11px] font-semibold text-text tabular-nums">
                 {item.value}
               </span>
             </div>
@@ -336,7 +336,7 @@ export function GlassDonutChart({
   const highlighted = arcs.find((a) => a.label === activeSeg)
 
   return (
-    <div className="flex flex-col items-center justify-center gap-6 sm:flex-row">
+    <div className="flex flex-col items-center justify-center gap-5 sm:flex-row lg:flex-col 2xl:flex-row">
       <div className="relative grid size-36 shrink-0 place-items-center">
         <svg viewBox="0 0 132 132" className="size-36 -rotate-90">
           <circle

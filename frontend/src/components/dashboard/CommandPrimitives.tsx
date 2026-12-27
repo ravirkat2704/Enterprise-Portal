@@ -579,8 +579,8 @@ export function CommandShell<T extends string>({
 
       {/* Main Content */}
       <div className={'relative z-10 min-h-svh ' + (adjustableSidebar ? 'sr-main-adjustable' : 'lg:pl-[256px]')}>
-        <header className="sr-topbar sticky top-0 z-20 flex h-16 items-center justify-between gap-1.5 px-3 sm:gap-3 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <header className="sr-topbar sticky top-0 z-20 flex h-16 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -639,7 +639,7 @@ export function CommandShell<T extends string>({
               >
                 {readOnly ? <LockKeyhole className="size-3.5" /> : <PrimaryIcon className="size-3.5" />}
                 <span className="hidden sm:inline">{primaryAction.label}</span>
-                <span className="sm:hidden">{primaryAction.mobileLabel ?? 'New'}</span>
+                <span className="hidden min-[400px]:inline sm:hidden">{primaryAction.mobileLabel ?? 'New'}</span>
               </button>
             )}
 
