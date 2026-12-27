@@ -161,8 +161,8 @@ export function GlassAreaChart({
         </span>
       </div>
 
-      <div className="relative">
-        <svg viewBox={`0 0 ${w} ${height}`} className="w-full overflow-visible">
+      <div className="relative min-w-0 overflow-hidden">
+        <svg viewBox={`0 0 ${w} ${height}`} className="block h-auto w-full">
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={accentColor} stopOpacity="0.22" />
@@ -240,11 +240,15 @@ export function GlassAreaChart({
           })}
         </svg>
 
-        <div className="mt-1 flex items-center justify-between pl-8 pr-2 text-[11px] text-muted">
+        <div
+          className="mt-1 grid gap-1.5 pl-7 pr-2 text-center text-[10px] text-muted sm:text-[11px]"
+          style={{ gridTemplateColumns: `repeat(${pts.length}, minmax(0, 1fr))` }}
+        >
           {pts.map((d, i) => (
             <span
               key={`${d.label}-${i}`}
-              className={'truncate tabular-nums ' + (hoverIdx === i ? 'font-semibold text-primary' : '')}
+              title={d.label}
+              className={'min-w-0 truncate tabular-nums ' + (hoverIdx === i ? 'font-semibold text-primary' : '')}
             >
               {d.label}
             </span>

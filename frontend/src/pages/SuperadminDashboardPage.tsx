@@ -1935,13 +1935,13 @@ function InvitationsView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface p-1">
+        <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 sm:w-auto">
           {['all', 'pending', 'accepted', 'revoked', 'expired'].map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
               className={
-                'rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition ' +
+                'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition ' +
                 (statusFilter === st
                   ? 'bg-primary text-white shadow-xs'
                   : 'text-text hover:bg-bg')
