@@ -219,15 +219,18 @@ router.get(
     const events = await ActivityEventModel.find({
       organizationId: request.orgContext!.organization._id,
     })
+      .populate<{ actorMembershipId: { role?: string } | null }>('actorMembershipId', 'role')
       .sort({ createdAt: -1 })
-      .limit(30)
+      .limit(100)
       .lean()
+    const visible = events.filter((e) => e.actorMembershipId?.role !== 'admin')
     response.json({
-      items: events.map((e) => ({
+      items: visible.map((e) => ({
         id: e._id.toString(),
         action: e.action,
         summary: e.summary,
         actorName: e.actorName,
+        actorRole: e.actorMembershipId?.role,
         createdAt: e.createdAt,
       })),
     })

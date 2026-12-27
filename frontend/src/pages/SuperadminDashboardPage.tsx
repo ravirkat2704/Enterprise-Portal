@@ -80,14 +80,14 @@ type Section =
   | 'Platform Settings'
 
 const navigation: { name: Section; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Overview', label: 'Executive Overview', shortLabel: 'Overview', group: 'Platform', icon: LayoutDashboard },
+  { name: 'Overview', label: 'Overview', shortLabel: 'Overview', group: 'Platform', icon: LayoutDashboard },
   { name: 'Projects & Tasks', label: 'Projects & Tasks', shortLabel: 'Work', group: 'Operations', icon: BriefcaseBusiness },
-  { name: 'Hierarchy', label: 'Tenant Structure', shortLabel: 'Structure', group: 'Operations', icon: Network },
-  { name: 'Invitations', label: 'Onboarding Invites', shortLabel: 'Invites', group: 'Operations', icon: Mail },
-  { name: 'Courses & Requests', label: 'Courses & Requests', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
-  { name: 'Audit Log', label: 'Audit Trail', shortLabel: 'Audit', group: 'Governance', icon: ClipboardList },
-  { name: 'Reports', label: 'Executive Reports', shortLabel: 'Reports', group: 'Governance', icon: FileBarChart2 },
-  { name: 'Platform Settings', label: 'Platform Governance', shortLabel: 'Settings', group: 'Governance', icon: Settings2 },
+  { name: 'Hierarchy', label: 'Org Structure', shortLabel: 'Structure', group: 'Operations', icon: Network },
+  { name: 'Invitations', label: 'Invites', shortLabel: 'Invites', group: 'Operations', icon: Mail },
+  { name: 'Courses & Requests', label: 'Courses', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
+  { name: 'Audit Log', label: 'Activity Log', shortLabel: 'Activity', group: 'Governance', icon: ClipboardList },
+  { name: 'Reports', label: 'Reports', shortLabel: 'Reports', group: 'Governance', icon: FileBarChart2 },
+  { name: 'Platform Settings', label: 'Settings', shortLabel: 'Settings', group: 'Governance', icon: Settings2 },
 ]
 
 const primaryMobileTabs: Section[] = ['Overview', 'Projects & Tasks', 'Courses & Requests', 'Audit Log']
@@ -2072,21 +2072,25 @@ function AuditLogView({
   scopeFilter: 'all' | 'platform' | 'organization'
   setScopeFilter: (v: 'all' | 'platform' | 'organization') => void
 }) {
+  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'manager' | 'employee' | 'superadmin'>('all')
   const [selectedDate, setSelectedDate] = useState('')
   const [page, setPage] = useState(1)
-  const [prevFilterKey, setPrevFilterKey] = useState(`${scopeFilter}|${selectedDate}`)
+  const [prevFilterKey, setPrevFilterKey] = useState(`${scopeFilter}|${roleFilter}|${selectedDate}`)
   const pageSize = 10
 
-  const filterKey = `${scopeFilter}|${selectedDate}`
+  const filterKey = `${scopeFilter}|${roleFilter}|${selectedDate}`
   if (prevFilterKey !== filterKey) {
     setPrevFilterKey(filterKey)
     setPage(1)
   }
 
   const dateFilteredLogs = useMemo(() => {
-    if (!selectedDate) return logs
-    return logs.filter((log) => toLocalDateKey(log.createdAt) === selectedDate)
-  }, [logs, selectedDate])
+    return logs.filter((log) => {
+      if (roleFilter !== 'all' && log.actorRole !== roleFilter) return false
+      if (selectedDate && toLocalDateKey(log.createdAt) !== selectedDate) return false
+      return true
+    })
+  }, [logs, roleFilter, selectedDate])
 
   const totalPages = Math.max(1, Math.ceil(dateFilteredLogs.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -2101,22 +2105,41 @@ function AuditLogView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 sm:w-auto">
-          {(['all', 'platform', 'organization'] as const).map((sc) => (
-            <button
-              key={sc}
-              type="button"
-              onClick={() => setScopeFilter(sc)}
-              className={
-                'shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ' +
-                (scopeFilter === sc
-                  ? 'bg-primary text-white shadow-xs'
-                  : 'text-text hover:bg-bg')
-              }
-            >
-              {sc}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 sm:w-auto">
+            {(['all', 'platform', 'organization'] as const).map((sc) => (
+              <button
+                key={sc}
+                type="button"
+                onClick={() => setScopeFilter(sc)}
+                className={
+                  'shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition ' +
+                  (scopeFilter === sc
+                    ? 'bg-primary text-white shadow-xs'
+                    : 'text-text hover:bg-bg')
+                }
+              >
+                {sc}
+              </button>
+            ))}
+          </div>
+          <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 sm:w-auto">
+            {(['all', 'admin', 'manager', 'employee', 'superadmin'] as const).map((rl) => (
+              <button
+                key={rl}
+                type="button"
+                onClick={() => setRoleFilter(rl)}
+                className={
+                  'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ' +
+                  (roleFilter === rl
+                    ? 'bg-[#09152b] text-sky-200 shadow-xs'
+                    : 'text-text hover:bg-bg')
+                }
+              >
+                {rl === 'all' ? 'All roles' : rl}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

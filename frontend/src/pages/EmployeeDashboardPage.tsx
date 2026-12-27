@@ -58,12 +58,12 @@ import './SuperadminRevamp.css'
 type View = 'Courses' | 'Overview' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
 
 const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Courses', label: 'Course Catalog', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
-  { name: 'Overview', label: 'Workspace Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'My projects', label: 'Active Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
-  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
-  { name: 'Reports', label: 'Work Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
-  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
+  { name: 'Courses', label: 'Courses', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
+  { name: 'Overview', label: 'Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { name: 'My projects', label: 'Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
+  { name: 'Activity', label: 'Activity Log', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
+  { name: 'Reports', label: 'Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
+  { name: 'My profile', label: 'Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
 const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My projects', 'Activity']
@@ -1093,8 +1093,8 @@ function ActivityFeed({ activity }: { activity: ActivityItem[] }) {
   return (
     <ActivityLedgerPanel
       activity={activity}
-      title="My Recent Work"
-      subtitle="Your recorded task activity"
+      title="Activity Log"
+      subtitle="Your own login and task activity trail"
       emptyText="No activity yet."
     />
   )
