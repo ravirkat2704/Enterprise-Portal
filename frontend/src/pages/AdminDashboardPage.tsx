@@ -1456,13 +1456,13 @@ function AdminOverview({
             </button>
           }
         >
-          <div className="grid grid-cols-3 gap-3 p-5 text-center">
+          <div className="grid grid-cols-1 gap-2.5 p-4 text-center sm:grid-cols-3 sm:gap-3 sm:p-5">
             {[
               ['Managers', String(managerCount)],
               ['Employees', String(employeeCount)],
               ['Pending invites', String(pendingInvites)],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-2xl border border-border bg-surface p-4">
+              <div key={label} className="rounded-2xl border border-border bg-surface p-3 sm:p-4">
                 <b className="block text-2xl font-bold text-text tabular-nums">{value}</b>
                 <small className="mt-1 block text-[10px] text-muted">{label}</small>
               </div>
@@ -1826,7 +1826,7 @@ function Projects({
               </div>
               <span className="text-[11px] font-semibold text-text">{p.progressPercent ?? 0}%</span>
             </div>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[10px] text-muted">
                 Due: {p.endDate ? new Date(p.endDate).toLocaleDateString() : 'Not set'}
               </p>

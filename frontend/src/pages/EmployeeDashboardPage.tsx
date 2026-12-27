@@ -686,7 +686,7 @@ function CoursesView({
                       </div>
                       <CommandStatusPill value={statusLabel(request.status)} />
                     </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/60 pt-3 text-[10px] font-semibold">
+                    <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-white/60 pt-3 text-[10px] font-semibold sm:grid-cols-3 sm:gap-2">
                       <div className="flex items-center gap-1.5 text-[#1d4ed8]">
                         <span className="size-2 rounded-full bg-[#3b82f6]" />
                         1. Submitted
@@ -1252,9 +1252,11 @@ function TaskDialog({
             className="sr-input w-full rounded-xl border border-border p-3 text-xs"
           />
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <label className="sr-btn-glass inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-text">
-              <Paperclip className="size-3.5 text-primary" />
-              {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
+            <label className="sr-btn-glass inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-text">
+              <Paperclip className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate">
+                {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
+              </span>
               <input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx"

@@ -39,7 +39,7 @@ export function KanbanBoard({
   const draggedTask = draggingId ? tasks.find((t) => t.id === draggingId) : undefined
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
       {LANES.map((lane) => {
         const cards = tasks.filter(
           (task) =>
@@ -158,7 +158,7 @@ export function KanbanBoard({
                         </span>
                       )}
                       {owner && (
-                        <span className="rounded-full bg-primary-soft px-2 py-0.5 font-medium text-primary">
+                        <span className="max-w-full truncate rounded-full bg-primary-soft px-2 py-0.5 font-medium text-primary">
                           {owner}
                         </span>
                       )}

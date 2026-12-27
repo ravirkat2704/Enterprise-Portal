@@ -508,7 +508,7 @@ export function TaskStructurePanel({
             <CommandEmptyBlock text="No dependencies." />
           )}
           {canManage && dependencyOptions.length > 0 && (
-            <form onSubmit={addDependency} className="mt-3 flex gap-2">
+            <form onSubmit={addDependency} className="mt-3 flex flex-col gap-2 sm:flex-row">
               <select
                 aria-label="Predecessor task"
                 required
@@ -523,7 +523,7 @@ export function TaskStructurePanel({
                   </option>
                 ))}
               </select>
-              <button disabled={busy || !predecessorId} className="sr-btn-glass rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50">
+              <button disabled={busy || !predecessorId} className="sr-btn-glass shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50">
                 Add dependency
               </button>
             </form>
