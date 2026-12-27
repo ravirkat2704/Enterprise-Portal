@@ -116,6 +116,7 @@ export type ActivityItem = {
   entityId?: string
   summary: string
   actorName?: string
+  actorRole?: string
   createdAt: string
 }
 
