@@ -20,6 +20,7 @@ export type OrgMember = {
   fullName: string
   email: string
   phone?: string
+  avatarUrl?: string
   role: 'admin' | 'manager' | 'employee'
   designation?: string
   courseDomains?: CourseDomain[]

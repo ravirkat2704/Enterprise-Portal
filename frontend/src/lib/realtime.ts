@@ -83,6 +83,9 @@ export function subscribeToRealtime(handlers: RealtimeHandlers): () => void {
     'activity:new',
     'project:updated',
     'course_request:updated',
+    'org:updated',
+    'org:deleted',
+    'member:updated',
   ] as const
 
   const boundWorkspaceHandlers = workspaceEvents.map((eventName) => {

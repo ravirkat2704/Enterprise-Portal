@@ -851,6 +851,11 @@ export async function uploadTaskAttachment(
     ...meta,
   })
 
+  emitWorkspaceEvent(task.organizationId.toString(), task.projectId.toString(), 'task:updated', {
+    id: task._id.toString(),
+    projectId: task.projectId.toString(),
+  })
+
   return {
     id: attachment._id.toString(),
     taskId: task._id.toString(),

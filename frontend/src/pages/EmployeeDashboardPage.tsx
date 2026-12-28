@@ -168,8 +168,18 @@ export default function EmployeeDashboardPage() {
         if (event === 'discussion:message') return
         if (timer) window.clearTimeout(timer)
         timer = window.setTimeout(() => {
-          if (event === 'course_request:updated' || view === 'Courses') void loadCourses(false)
-          if (user?.organizationId) void loadWorkspace(false)
+          if (view === 'Courses') void loadCourses(false)
+          if (['org:updated', 'org:deleted', 'member:updated', 'course_request:updated'].includes(event)) {
+            void authService
+              .currentUser(true)
+              .then((account) => {
+                setUser(account)
+                if (account.organizationId) void loadWorkspace(false)
+              })
+              .catch(() => window.location.replace('/login'))
+          } else if (user?.organizationId) {
+            void loadWorkspace(false)
+          }
         }, 400)
       },
     })
@@ -367,7 +377,7 @@ export default function EmployeeDashboardPage() {
   return (
     <>
       <CommandShell
-        brandTitle="Enterprise"
+        brandTitle={user?.organizationName || 'Enterprise'}
         brandSubtitle="My Workspace"
         brandIcon={BriefcaseBusiness}
         scopeBadge="Personal Scope"

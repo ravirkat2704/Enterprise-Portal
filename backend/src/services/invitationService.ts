@@ -128,6 +128,14 @@ export async function createInvitation(
     throw new AppError(409, 'This email cannot be invited to an organization.', 'INVALID_INVITEE')
   }
   if (existingUser) {
+    const otherOrgMembership = await MembershipModel.findOne({
+      organizationId: { $ne: orgObjectId },
+      userId: existingUser._id,
+      status: { $ne: 'removed' },
+    })
+    if (otherOrgMembership) {
+      throw new AppError(409, 'This user already belongs to another organization.', 'EMPLOYEE_ORGANIZATION_CONFLICT')
+    }
     const existingMembership = await MembershipModel.findOne({
       organizationId: orgObjectId,
       userId: existingUser._id,
@@ -366,6 +374,16 @@ export async function acceptInvitation(
         isSuperadmin: false,
         accountStatus: 'active',
       })
+    }
+
+    const otherOrgMembership = await MembershipModel.findOne({
+      organizationId: { $ne: invitation.organizationId },
+      userId: user._id,
+      status: { $ne: 'removed' },
+    })
+    if (otherOrgMembership) {
+      await rollbackConsumption()
+      throw new AppError(409, 'This user already belongs to another organization.', 'EMPLOYEE_ORGANIZATION_CONFLICT')
     }
 
     const existingMembership = await MembershipModel.findOne({

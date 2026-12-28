@@ -1,22 +1,39 @@
 import mongoose from 'mongoose'
 import { ActivityEventModel } from '../models/ActivityEvent.js'
+import { AttachmentModel } from '../models/Attachment.js'
 import { AuditLogModel } from '../models/AuditLog.js'
+import { CommentModel } from '../models/Comment.js'
+import { CourseRequestModel } from '../models/CourseRequest.js'
 import { DepartmentModel } from '../models/Department.js'
+import { DiscussionMessageModel } from '../models/DiscussionMessage.js'
+import { ExportJobModel } from '../models/ExportJob.js'
 import { InvitationModel } from '../models/Invitation.js'
 import { MembershipModel } from '../models/Membership.js'
+import { MonthlyReportRunModel } from '../models/MonthlyReportRun.js'
 import { OrganizationModel } from '../models/Organization.js'
 import { NotificationModel } from '../models/Notification.js'
 import { PasswordResetOtpModel } from '../models/PasswordResetOtp.js'
 import { PlanModel } from '../models/Plan.js'
 import { PlatformSettingsModel } from '../models/PlatformSettings.js'
+import { ProjectMemberModel } from '../models/ProjectMember.js'
+import { ProjectModel } from '../models/Project.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { SubscriptionModel } from '../models/Subscription.js'
+import { TaskDependencyModel } from '../models/TaskDependency.js'
+import { TaskModel } from '../models/Task.js'
+import { TeamModel } from '../models/Team.js'
 import { UserModel } from '../models/User.js'
 import type { AuthContext } from '../types/express.js'
 import { AppError } from '../utils/errors.js'
 import { parsePagination } from '../utils/pagination.js'
 import { slugify, toObjectId } from '../utils/validation.js'
-import { recordActivityEvent, recordAuditLog } from './auditService.js'
+import {
+  emitOrganizationEvent,
+  emitPlatformEvent,
+  emitUserEvent,
+  recordActivityEvent,
+  recordAuditLog,
+} from './auditService.js'
 import { createInvitation } from './invitationService.js'
 import { revokeAllUserSessions } from './sessionService.js'
 
@@ -261,6 +278,25 @@ export async function updateOrganization(
   }
   await org.save()
 
+  if (input.status === 'archived') {
+    const memberUserIds = await MembershipModel.find({
+      organizationId: org._id,
+      status: { $ne: 'removed' },
+    }).distinct('userId')
+    await Promise.all(memberUserIds.map((uid) => revokeAllUserSessions(uid, 'organization_archived')))
+  }
+
+  emitOrganizationEvent(org._id.toString(), 'org:updated', {
+    organizationId: org._id.toString(),
+    name: org.name,
+    status: org.status,
+  })
+  emitPlatformEvent('org:updated', {
+    organizationId: org._id.toString(),
+    name: org.name,
+    status: org.status,
+  })
+
   await recordAuditLog({
     scope: 'platform',
     organizationId: org._id,
@@ -270,7 +306,7 @@ export async function updateOrganization(
     action: 'platform.organization_updated',
     targetType: 'organization',
     targetId: org._id.toString(),
-    metadata: { status: org.status },
+    metadata: { status: org.status, name: org.name },
     ...meta,
   })
 
@@ -280,6 +316,96 @@ export async function updateOrganization(
     slug: org.slug,
     status: org.status,
     updatedAt: org.updatedAt,
+  }
+}
+
+export async function deleteOrganization(
+  actor: AuthContext,
+  organizationId: string,
+  meta: RequestMeta = {},
+) {
+  const orgObjectId = toObjectId(organizationId, 'organizationId')
+  const org = await OrganizationModel.findById(orgObjectId)
+  if (!org) {
+    throw new AppError(404, 'Organization not found.', 'NOT_FOUND')
+  }
+
+  const now = new Date()
+  const affectedMemberships = await MembershipModel.find({
+    organizationId: orgObjectId,
+    status: { $ne: 'removed' },
+  })
+    .select('userId')
+    .lean()
+
+  // Unassign all memberships while keeping User accounts intact so their emails cannot be re-registered
+  await MembershipModel.updateMany(
+    { organizationId: orgObjectId, status: { $ne: 'removed' } },
+    {
+      $set: {
+        status: 'removed',
+        restrictionReason: `Organization "${org.name}" deleted`,
+        restrictedAt: now,
+        restrictedBy: toObjectId(actor.userId, 'actorUserId'),
+      },
+      $unset: {
+        departmentId: 1,
+        teamId: 1,
+        managerMembershipId: 1,
+        courseDomains: 1,
+      },
+    },
+  )
+
+  await Promise.all([
+    DepartmentModel.deleteMany({ organizationId: orgObjectId }),
+    TeamModel.deleteMany({ organizationId: orgObjectId }),
+    ProjectModel.deleteMany({ organizationId: orgObjectId }),
+    ProjectMemberModel.deleteMany({ organizationId: orgObjectId }),
+    TaskModel.deleteMany({ organizationId: orgObjectId }),
+    TaskDependencyModel.deleteMany({ organizationId: orgObjectId }),
+    CommentModel.deleteMany({ organizationId: orgObjectId }),
+    AttachmentModel.deleteMany({ organizationId: orgObjectId }),
+    DiscussionMessageModel.deleteMany({ organizationId: orgObjectId }),
+    InvitationModel.deleteMany({ organizationId: orgObjectId }),
+    CourseRequestModel.deleteMany({ organizationId: orgObjectId }),
+    SubscriptionModel.deleteMany({ organizationId: orgObjectId }),
+    ActivityEventModel.deleteMany({ organizationId: orgObjectId }),
+    NotificationModel.deleteMany({ organizationId: orgObjectId }),
+    MonthlyReportRunModel.deleteMany({ organizationId: orgObjectId }),
+    ExportJobModel.deleteMany({ organizationId: orgObjectId }),
+  ])
+
+  await OrganizationModel.deleteOne({ _id: orgObjectId })
+
+  await Promise.all(
+    affectedMemberships.map((m) =>
+      revokeAllUserSessions(m.userId, 'organization_deleted').catch(() => undefined),
+    ),
+  )
+
+  emitOrganizationEvent(orgObjectId.toString(), 'org:deleted', {
+    organizationId: orgObjectId.toString(),
+  })
+  emitPlatformEvent('org:deleted', {
+    organizationId: orgObjectId.toString(),
+    name: org.name,
+  })
+
+  await recordAuditLog({
+    scope: 'platform',
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: 'superadmin',
+    action: 'platform.organization_deleted',
+    targetType: 'organization',
+    targetId: orgObjectId.toString(),
+    metadata: { name: org.name, unassignedMembers: affectedMemberships.length },
+    ...meta,
+  })
+
+  return {
+    message: `Organization "${org.name}" deleted. All members were unassigned while keeping their email accounts locked.`,
   }
 }
 
@@ -324,7 +450,6 @@ export async function listPlatformUsers(query: Record<string, unknown>) {
 
   const [users, total] = await Promise.all([
     UserModel.find(filter)
-      .select('-avatarUrl')
       .sort({ [sortBy]: sortOrder })
       .skip(skip)
       .limit(limit)
@@ -355,6 +480,8 @@ export async function listPlatformUsers(query: Record<string, unknown>) {
         id: user._id.toString(),
         fullName: user.fullName,
         email: user.email,
+        phone: user.phone,
+        avatarUrl: user.avatarUrl,
         accountStatus: user.accountStatus,
         role: m?.role ?? 'employee',
         designation: m?.designation,
@@ -493,13 +620,59 @@ export async function updatePlatformUser(
   let membership = await MembershipModel.findOne({
     userId: user._id,
     status: { $ne: 'removed' },
-  })
+  }).sort({ createdAt: 1 })
 
+  const oldOrgId = membership?.organizationId?.toString()
+  const oldRole = membership?.role
   let membershipChanged = false
+
+  const clearOrgReferences = async (targetMembershipId: mongoose.Types.ObjectId, orgId: mongoose.Types.ObjectId) => {
+    await Promise.all([
+      ProjectModel.updateMany(
+        { organizationId: orgId, managerMembershipId: targetMembershipId },
+        { $unset: { managerMembershipId: 1 } },
+      ),
+      ProjectMemberModel.deleteMany({ organizationId: orgId, membershipId: targetMembershipId }),
+      TaskModel.updateMany(
+        { organizationId: orgId, assigneeMembershipId: targetMembershipId, status: { $nin: ['completed', 'cancelled'] } },
+        { $unset: { assigneeMembershipId: 1 } },
+      ),
+      TaskModel.updateMany(
+        { organizationId: orgId, reviewerMembershipId: targetMembershipId },
+        { $unset: { reviewerMembershipId: 1 } },
+      ),
+      DepartmentModel.updateMany(
+        { organizationId: orgId, leadMembershipId: targetMembershipId },
+        { $unset: { leadMembershipId: 1 } },
+      ),
+      TeamModel.updateMany(
+        { organizationId: orgId, leadMembershipId: targetMembershipId },
+        { $unset: { leadMembershipId: 1 } },
+      ),
+      MembershipModel.updateMany(
+        { organizationId: orgId, managerMembershipId: targetMembershipId },
+        { $unset: { managerMembershipId: 1 } },
+      ),
+    ])
+  }
+
   if (input.organizationId === null) {
     if (membership) {
-      membership.status = 'removed'
-      await membership.save()
+      await clearOrgReferences(membership._id, membership.organizationId)
+      await MembershipModel.updateMany(
+        { userId: user._id, status: { $ne: 'removed' } },
+        {
+          $set: { status: 'removed' },
+          $unset: { departmentId: 1, teamId: 1, managerMembershipId: 1, courseDomains: 1 },
+        },
+      )
+      await CourseRequestModel.updateMany(
+        { employeeUserId: user._id, status: { $in: ['pending_routing', 'pending_manager'] } },
+        {
+          $set: { status: 'pending_routing' },
+          $unset: { organizationId: 1, employeeMembershipId: 1, assignedManagerMembershipId: 1 },
+        },
+      )
       membership = null
       membershipChanged = true
     }
@@ -509,27 +682,71 @@ export async function updatePlatformUser(
     if (!org) {
       throw new AppError(404, 'Target organization not found.', 'NOT_FOUND')
     }
-    if (!membership) {
-      membership = await MembershipModel.create({
+    if (!membership || membership.organizationId.toString() !== org._id.toString()) {
+      if (membership) {
+        await clearOrgReferences(membership._id, membership.organizationId)
+      }
+      await MembershipModel.updateMany(
+        { userId: user._id, organizationId: { $ne: org._id }, status: { $ne: 'removed' } },
+        {
+          $set: { status: 'removed' },
+          $unset: { departmentId: 1, teamId: 1, managerMembershipId: 1, courseDomains: 1 },
+        },
+      )
+      const existingTarget = await MembershipModel.findOne({
         organizationId: org._id,
         userId: user._id,
-        role: input.role ?? 'employee',
-        designation: input.designation?.trim() || undefined,
-        courseDomains: [],
-        status: 'active',
       })
-      membershipChanged = true
-    } else if (membership.organizationId.toString() !== org._id.toString()) {
-      membership.organizationId = org._id
-      membership.departmentId = undefined
-      membership.teamId = undefined
-      membership.managerMembershipId = undefined
+      if (existingTarget) {
+        existingTarget.status = 'active'
+        existingTarget.departmentId = undefined
+        existingTarget.teamId = undefined
+        existingTarget.managerMembershipId = undefined
+        existingTarget.courseDomains = []
+        existingTarget.joinedAt = new Date()
+        if (input.role !== undefined) existingTarget.role = input.role
+        if (input.designation !== undefined) existingTarget.designation = input.designation.trim() || undefined
+        membership = await existingTarget.save()
+      } else {
+        membership = await MembershipModel.create({
+          organizationId: org._id,
+          userId: user._id,
+          role: input.role ?? 'employee',
+          designation: input.designation?.trim() || undefined,
+          courseDomains: [],
+          status: 'active',
+        })
+      }
       membershipChanged = true
     }
   }
 
   if (membership) {
     if (input.role !== undefined && membership.role !== input.role) {
+      if (membership.role === 'manager' && input.role !== 'manager') {
+        await Promise.all([
+          ProjectModel.updateMany(
+            { organizationId: membership.organizationId, managerMembershipId: membership._id },
+            { $unset: { managerMembershipId: 1 } },
+          ),
+          TaskModel.updateMany(
+            { organizationId: membership.organizationId, reviewerMembershipId: membership._id },
+            { $unset: { reviewerMembershipId: 1 } },
+          ),
+          MembershipModel.updateMany(
+            { organizationId: membership.organizationId, managerMembershipId: membership._id },
+            { $unset: { managerMembershipId: 1 } },
+          ),
+          CourseRequestModel.updateMany(
+            {
+              organizationId: membership.organizationId,
+              assignedManagerMembershipId: membership._id,
+              status: 'pending_manager',
+            },
+            { $set: { status: 'pending_routing' }, $unset: { assignedManagerMembershipId: 1 } },
+          ),
+        ])
+      }
       membership.role = input.role
       if (input.role !== 'manager') membership.courseDomains = []
       membershipChanged = true
@@ -551,13 +768,47 @@ export async function updatePlatformUser(
       membership.departmentId = dept._id
     }
     await membership.save()
+
+    // Sync any unassigned or previous-org pending course requests for this employee (e.g. EMP 23)
+    await CourseRequestModel.updateMany(
+      {
+        employeeUserId: user._id,
+        status: { $in: ['pending_routing', 'pending_manager'] },
+        $or: [
+          { organizationId: { $exists: false } },
+          { organizationId: null },
+          { organizationId: { $ne: membership.organizationId } },
+        ],
+      },
+      {
+        $set: {
+          organizationId: membership.organizationId,
+          employeeMembershipId: membership._id,
+          status: 'pending_routing',
+        },
+        $unset: { assignedManagerMembershipId: 1 },
+      },
+    )
   } else if (input.role !== undefined || input.designation !== undefined || input.departmentId) {
     throw new AppError(400, 'Assign an organization before setting role, designation, or department.', 'ORGANIZATION_REQUIRED')
   }
 
-  if (membershipChanged) {
+  if (membershipChanged || oldRole !== membership?.role) {
     await revokeAllUserSessions(user._id, 'platform_membership_updated')
   }
+
+  const updatePayload = {
+    userId: user._id.toString(),
+    fullName: user.fullName,
+    organizationId: membership?.organizationId?.toString(),
+    role: membership?.role,
+  }
+  if (oldOrgId) emitOrganizationEvent(oldOrgId, 'member:updated', updatePayload)
+  if (membership?.organizationId && membership.organizationId.toString() !== oldOrgId) {
+    emitOrganizationEvent(membership.organizationId.toString(), 'member:updated', updatePayload)
+  }
+  emitUserEvent(user._id.toString(), 'member:updated', updatePayload)
+  emitPlatformEvent('member:updated', updatePayload)
 
   await recordAuditLog({
     scope: 'platform',
@@ -591,9 +842,9 @@ export async function getPlatformHierarchy() {
   const [orgs, memberships] = await Promise.all([
     OrganizationModel.find({ status: { $ne: 'archived' } }).sort({ name: 1 }).lean(),
     MembershipModel.find({ status: { $ne: 'removed' } })
-      .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string } }>(
+      .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string; phone?: string; avatarUrl?: string } }>(
         'userId',
-        'fullName email',
+        'fullName email phone avatarUrl',
       )
       .populate<{ departmentId: { _id: mongoose.Types.ObjectId; name: string } }>(
         'departmentId',
@@ -621,6 +872,8 @@ export async function getPlatformHierarchy() {
         userId: m.userId?._id?.toString(),
         fullName: m.userId?.fullName,
         email: m.userId?.email,
+        phone: m.userId?.phone,
+        avatarUrl: m.userId?.avatarUrl,
         role: m.role,
         designation: m.designation,
         departmentId: m.departmentId?._id?.toString(),

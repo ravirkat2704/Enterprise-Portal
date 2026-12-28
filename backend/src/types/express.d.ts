@@ -10,6 +10,7 @@ export interface AuthContext {
   email: string
   role: EffectiveRole
   organizationId?: string
+  organizationName?: string
   membershipId?: string
   isSuperadmin: boolean
   user?: UserDocument

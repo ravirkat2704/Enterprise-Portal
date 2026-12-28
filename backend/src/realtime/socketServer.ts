@@ -96,6 +96,9 @@ export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
     const auth = socket.data.auth
     // Always derive baseline rooms strictly from verified server auth context
     void socket.join(`user:${auth.userId}`)
+    if (auth.isSuperadmin) {
+      void socket.join('platform:superadmin')
+    }
     if (auth.organizationId) {
       void socket.join(`org:${auth.organizationId}`)
     }
