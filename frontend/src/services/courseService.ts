@@ -1,6 +1,18 @@
 import { apiRequest } from './apiClient'
 import type { CourseDomain, CourseDurationMonths, CourseRecord, CourseRequestRecord } from '../types/courses'
 
+type RequestPage = { items: CourseRequestRecord[]; pagination: { page: number; limit: number; total: number; totalPages: number } }
+
+async function loadRequestPages(path: string): Promise<RequestPage> {
+  const first = await apiRequest<RequestPage>(`${path}?limit=100&page=1`)
+  const items = [...first.items]
+  for (let page = 2; page <= first.pagination.totalPages; page += 1) {
+    const result = await apiRequest<RequestPage>(`${path}?limit=100&page=${page}`)
+    items.push(...result.items)
+  }
+  return { items, pagination: first.pagination }
+}
+
 export const courseService = {
   catalog: () => apiRequest<{ items: CourseRecord[] }>('/courses'),
   myRequests: () => apiRequest<{ items: CourseRequestRecord[] }>('/courses/my-requests'),
@@ -17,10 +29,7 @@ export const courseService = {
       method: 'PATCH',
       body: input,
     }),
-  platformRequests: () =>
-    apiRequest<{ items: CourseRequestRecord[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(
-      '/platform/course-requests?limit=100',
-    ),
+  platformRequests: () => loadRequestPages('/platform/course-requests'),
   routeToOrganization: (requestId: string, organizationId: string) =>
     apiRequest<{ request: CourseRequestRecord }>(
       `/platform/course-requests/${encodeURIComponent(requestId)}/route`,
@@ -32,9 +41,7 @@ export const courseService = {
       { method: 'POST', body: reason ? { reason } : {} },
     ),
   organizationRequests: (organizationId: string) =>
-    apiRequest<{ items: CourseRequestRecord[] }>(
-      `/organizations/${encodeURIComponent(organizationId)}/course-requests?limit=100`,
-    ),
+    loadRequestPages(`/organizations/${encodeURIComponent(organizationId)}/course-requests`),
   assignManager: (organizationId: string, requestId: string, managerMembershipId: string) =>
     apiRequest<{ request: CourseRequestRecord }>(
       `/organizations/${encodeURIComponent(organizationId)}/course-requests/${encodeURIComponent(requestId)}/assign-manager`,

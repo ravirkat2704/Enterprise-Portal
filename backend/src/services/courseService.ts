@@ -275,7 +275,6 @@ export async function submitCourseRequest(actor: AuthContext, courseId: string, 
 export async function listEmployeeCourseRequests(actor: AuthContext) {
   const requests = await CourseRequestModel.find({ employeeUserId: toObjectId(actor.userId, 'userId') })
     .sort({ createdAt: -1 })
-    .limit(100)
   return { items: await serializeRequests(requests) }
 }
 
@@ -532,12 +531,13 @@ export async function listManagerCourseRequests(actor: AuthContext) {
   const requests = await CourseRequestModel.find({
     organizationId: toObjectId(actor.organizationId!, 'organizationId'),
     assignedManagerMembershipId: actor.membership!._id,
-    status: 'pending_manager',
   }).sort({ createdAt: -1 })
   const domains = actor.membership?.courseDomains ?? []
   const courses = await CourseModel.find({ _id: { $in: requests.map((request) => request.courseId) } }).select('_id code').lean()
   const matchingCourseIds = new Set(courses.filter((course) => domains.includes(course.code)).map((course) => course._id.toString()))
-  return { items: await serializeRequests(requests.filter((request) => matchingCourseIds.has(request.courseId.toString()))) }
+  return { items: await serializeRequests(requests.filter((request) =>
+    request.status !== 'pending_manager' || matchingCourseIds.has(request.courseId.toString()),
+  )) }
 }
 
 export async function decideCourseRequest(
