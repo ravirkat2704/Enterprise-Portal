@@ -238,8 +238,8 @@ router.post(
 router.get(
   '/:taskId/history',
   asyncHandler(async (request, response) => {
-    const items = await getTaskHistory(request.auth!, String(request.params.taskId))
-    response.json({ items })
+    const result = await getTaskHistory(request.auth!, String(request.params.taskId), request.query)
+    response.json(result)
   }),
 )
 

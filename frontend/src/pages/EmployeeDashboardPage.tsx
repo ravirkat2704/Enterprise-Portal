@@ -90,6 +90,7 @@ export default function EmployeeDashboardPage() {
   const [notice, setNotice] = useState('')
   const [courses, setCourses] = useState<CourseRecord[]>([])
   const [courseRequests, setCourseRequests] = useState<CourseRequestRecord[]>([])
+  const [uploadedSubmissions, setUploadedSubmissions] = useState<Set<string>>(() => new Set())
 
   const noticeTimerRef = useRef<number | null>(null)
 
@@ -102,19 +103,16 @@ export default function EmployeeDashboardPage() {
   const loadWorkspace = useCallback(async (announce = false) => {
     setBusy(true)
     try {
-      const [dash, tks, projs, act, prof] = await Promise.all([
-        workspaceService.employeeDashboard(),
-        workspaceService.employeeTasks(),
-        workspaceService.employeeProjects(),
-        workspaceService.employeeActivity(),
-        workspaceService.employeeProfile(),
+      const results = await Promise.allSettled([
+        workspaceService.employeeDashboard().then((data) => setMetrics(data.tasks)),
+        workspaceService.employeeTasks().then((data) => setTasks(data.items)),
+        workspaceService.employeeProjects().then((data) => setProjects(data.items)),
+        workspaceService.employeeActivity().then((data) => setActivity(data.items)),
+        workspaceService.employeeProfile().then((data) => setProfile(data.profile)),
       ])
-      setMetrics(dash.tasks)
-      setTasks(tks.items)
-      setProjects(projs.items)
-      setActivity(act.items)
-      setProfile(prof.profile)
-      if (announce) showNotice('Workspace synced.')
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed?.status === 'rejected') showNotice(failed.reason instanceof Error ? failed.reason.message : 'Some workspace data could not be loaded.')
+      else if (announce) showNotice('Workspace synced.')
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to load workspace.')
     } finally {
@@ -288,10 +286,10 @@ export default function EmployeeDashboardPage() {
     }
   }
 
-  async function submitWork(stagedFile?: File) {
+  async function submitWork(stagedFile?: File, onUploaded?: () => void) {
     if (!selected) return
     const text = comment.trim()
-    if (!text && !stagedFile) return
+    if (!text && !stagedFile && !uploadedSubmissions.has(selected.id)) return
     if (stagedFile) {
       const allowedExt = /\.(pdf|png|jpe?g|webp|txt|csv|docx?|xlsx?)$/i
       if (!allowedExt.test(stagedFile.name)) {
@@ -307,9 +305,13 @@ export default function EmployeeDashboardPage() {
     try {
       if (stagedFile) {
         await workspaceService.uploadTaskAttachment(selected.id, stagedFile)
+        setUploadedSubmissions((current) => new Set(current).add(selected.id))
+        onUploaded?.()
       }
       if (text) {
         const res = await workspaceService.addTaskComment(selected.id, text)
+        setUploadedSubmissions((current) => new Set(current).add(selected.id))
+        onUploaded?.()
         setComments((cur) => [...cur, res.comment])
         setComment('')
       }
@@ -317,6 +319,8 @@ export default function EmployeeDashboardPage() {
       if (latest.status === 'todo' || latest.status === 'changes_requested') {
         const inProg = await workspaceService.transitionTaskStatus(latest.id, 'in_progress')
         latest = inProg.task
+        setSelected(latest)
+        setTasks((current) => current.map((task) => task.id === latest.id ? latest : task))
       }
       if (latest.status === 'in_progress') {
         const rev = await workspaceService.transitionTaskStatus(latest.id, 'review')
@@ -325,6 +329,11 @@ export default function EmployeeDashboardPage() {
       setTasks((cur) => cur.map((t) => (t.id === latest.id ? latest : t)))
       setSelected(latest)
       setStructureRefresh((n) => n + 1)
+      setUploadedSubmissions((current) => {
+        const next = new Set(current)
+        next.delete(latest.id)
+        return next
+      })
       showNotice('Work sent to your Manager for review.')
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not send work.')
@@ -484,6 +493,8 @@ export default function EmployeeDashboardPage() {
 
       {selected && (
         <TaskDialog
+          key={selected.id}
+          hasPendingSubmission={uploadedSubmissions.has(selected.id)}
           task={tasks.find((task) => task.id === selected.id) || selected}
           candidateTasks={tasks.filter((task) => task.projectId === selected.projectId)}
           projectName={projectName(selected.projectId)}
@@ -556,7 +567,7 @@ function CoursesView({
     approved: 'Assigned',
     rejected: 'Declined',
   })[status]
-  const activeRequest = requests.find((request) => request.status !== 'rejected')
+  const activeRequest = requests.find((request) => request.status === 'pending_routing' || request.status === 'pending_manager')
 
   return (
     <div className="space-y-5">
@@ -1173,6 +1184,7 @@ function Reports({
 
 
 function TaskDialog({
+  hasPendingSubmission,
   task,
   candidateTasks,
   projectName,
@@ -1184,6 +1196,7 @@ function TaskDialog({
   onSendWork,
   refreshToken,
 }: {
+  hasPendingSubmission: boolean
   task: TaskRecord
   candidateTasks: TaskRecord[]
   projectName: string
@@ -1192,20 +1205,23 @@ function TaskDialog({
   comment: string
   setComment: (value: string) => void
   comments: TaskComment[]
-  onSendWork: (stagedFile?: File) => Promise<void>
+  onSendWork: (stagedFile?: File, onUploaded?: () => void) => Promise<void>
   refreshToken: number
 }) {
   const [stagedFile, setStagedFile] = useState<File | undefined>(undefined)
+  const [uploadedFilePending, setUploadedFilePending] = useState(hasPendingSubmission)
   const isCompleted = task.status === 'completed'
   const isReview = task.status === 'review'
-  const canSend = !isCompleted && !isReview && (comment.trim().length > 0 || Boolean(stagedFile))
+  const canSend = !isCompleted && !isReview && (comment.trim().length > 0 || Boolean(stagedFile) || uploadedFilePending)
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSend || busy) return
     const fileToSend = stagedFile
-    await onSendWork(fileToSend)
-    setStagedFile(undefined)
+    await onSendWork(fileToSend, () => {
+      setStagedFile(undefined)
+      setUploadedFilePending(true)
+    })
   }
 
   return (

@@ -456,13 +456,14 @@ export async function transitionTaskStatus(
       dependentTaskId: task._id,
     }).lean()
     if (deps.length > 0) {
-      const incompletePredecessor = await TaskModel.exists({
-        _id: { $in: deps.map((d) => d.predecessorTaskId) },
+      const predecessorIds = [...new Set(deps.map((d) => d.predecessorTaskId.toString()))]
+      const completedPredecessors = await TaskModel.countDocuments({
+        _id: { $in: predecessorIds },
         organizationId: task.organizationId,
         deletedAt: { $exists: false },
-        status: { $ne: 'completed' },
+        status: 'completed',
       })
-      if (incompletePredecessor) {
+      if (completedPredecessors !== predecessorIds.length) {
         throw new AppError(
           409,
           'Cannot proceed until all predecessor dependencies are completed.',
@@ -905,21 +906,23 @@ export async function downloadAuthorizedAttachment(actor: AuthContext, attachmen
   }
 }
 
-export async function getTaskHistory(actor: AuthContext, taskId: string) {
+export async function getTaskHistory(actor: AuthContext, taskId: string, query: Record<string, unknown> = {}) {
   const { task } = await assertTaskReadableByActor(actor, taskId)
-  const logs = await AuditLogModel.find({
+  const { page, limit, skip } = parsePagination(query, { allowedSortFields: ['createdAt'], defaultLimit: 100 })
+  const filter = {
     organizationId: task.organizationId,
     $or: [
       { targetType: 'task', targetId: task._id.toString() },
       { targetType: 'comment', 'metadata.taskId': task._id.toString() },
       { targetType: 'taskDependency', 'metadata.dependentTaskId': task._id.toString() },
     ],
-  })
-    .sort({ createdAt: -1 })
-    .limit(100)
-    .lean()
+  }
+  const [logs, total] = await Promise.all([
+    AuditLogModel.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
+    AuditLogModel.countDocuments(filter),
+  ])
 
-  return logs.map((l) => ({
+  const items = logs.map((l) => ({
     id: l._id.toString(),
     action: l.action,
     actorRole: l.actorRole,
@@ -928,6 +931,7 @@ export async function getTaskHistory(actor: AuthContext, taskId: string) {
     metadata: l.metadata,
     createdAt: l.createdAt,
   }))
+  return { items, pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } }
 }
 
 export async function softDeleteTask(

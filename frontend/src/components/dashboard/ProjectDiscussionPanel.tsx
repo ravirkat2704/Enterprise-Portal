@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { motion } from 'motion/react'
 import { MessagesSquare, Search, Send, X } from 'lucide-react'
 import { subscribeToProjectRoom, subscribeToRealtime } from '../../lib/realtime'
@@ -31,12 +31,16 @@ export function ProjectDiscussionPanel({
   const [error, setError] = useState('')
   const [prevProjectId, setPrevProjectId] = useState(projectId)
   const [busy, setBusy] = useState(false)
-  const [{ todayStr, yesterdayStr }] = useState(() => {
-    const today = new Date()
-    const yesterday = new Date(today)
-    yesterday.setDate(yesterday.getDate() - 1)
-    return { todayStr: today.toDateString(), yesterdayStr: yesterday.toDateString() }
-  })
+  const [today, setToday] = useState(() => new Date())
+  const yesterday = new Date(today)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const todayStr = today.toDateString()
+  const yesterdayStr = yesterday.toDateString()
+  const [historyPage, setHistoryPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [loadingHistory, setLoadingHistory] = useState(false)
+  const stickToBottom = useRef(true)
+  const previousHeight = useRef<number | null>(null)
   const [realtimeConnected, setRealtimeConnected] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const latestProjectIdRef = useRef(projectId)
@@ -45,6 +49,8 @@ export function ProjectDiscussionPanel({
     setPrevProjectId(projectId)
     setMessages([])
     setError('')
+    setHistoryPage(1)
+    setTotalPages(1)
   }
 
   const refresh = useCallback(async () => {
@@ -52,6 +58,7 @@ export function ProjectDiscussionPanel({
     try {
       const result = await workspaceService.projectDiscussion(targetProjectId)
       if (latestProjectIdRef.current !== targetProjectId) return
+      setTotalPages(result.pagination.totalPages)
       setMessages((current) => {
         const merged = new Map([...result.items, ...current].map((message) => [message.id, message]))
         return [...merged.values()].sort(
@@ -67,6 +74,8 @@ export function ProjectDiscussionPanel({
 
   useEffect(() => {
     latestProjectIdRef.current = projectId
+    stickToBottom.current = true
+    previousHeight.current = null
     void Promise.resolve().then(refresh)
     const unsubscribeRealtime = subscribeToRealtime({
       onWorkspaceEvent: (event, payload) => {
@@ -102,7 +111,7 @@ export function ProjectDiscussionPanel({
     if (realtimeConnected) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
-    }, 10_000)
+    }, 3_000)
     return () => window.clearInterval(timer)
   }, [realtimeConnected, refresh])
 
@@ -115,10 +124,40 @@ export function ProjectDiscussionPanel({
   }, [onClose])
 
   useEffect(() => {
-    if (listRef.current && !searchQuery) {
-      listRef.current.scrollTop = listRef.current.scrollHeight
+    const timer = window.setInterval(() => setToday(new Date()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    if (previousHeight.current !== null) {
+      list.scrollTop += list.scrollHeight - previousHeight.current
+      previousHeight.current = null
+    } else if (stickToBottom.current && !searchQuery) {
+      list.scrollTop = list.scrollHeight
     }
   }, [messages.length, searchQuery])
+
+  async function loadOlderMessages() {
+    if (loadingHistory || historyPage >= totalPages) return
+    const target = projectId
+    setLoadingHistory(true)
+    try {
+      const result = await workspaceService.projectDiscussion(target, historyPage + 1)
+      if (latestProjectIdRef.current !== target) return
+      previousHeight.current = listRef.current?.scrollHeight ?? null
+      stickToBottom.current = false
+      setMessages((current) => [...new Map([...result.items, ...current].map((message) => [message.id, message])).values()]
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()))
+      setHistoryPage((page) => page + 1)
+      setTotalPages(result.pagination.totalPages)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load older messages.')
+    } finally {
+      setLoadingHistory(false)
+    }
+  }
 
   const visibleMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -248,7 +287,11 @@ export function ProjectDiscussionPanel({
           )}
         </header>
 
-        <div ref={listRef} className="sr-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto bg-[#f4f7fb] px-4 py-4 sm:px-5">
+        <div ref={listRef} onScroll={(event) => {
+          const list = event.currentTarget
+          stickToBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80
+        }} className="sr-scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto bg-[#f4f7fb] px-4 py-4 sm:px-5">
+          {historyPage < totalPages && <button type="button" disabled={loadingHistory} onClick={() => void loadOlderMessages()} className="block w-full rounded-lg bg-white px-3 py-2 text-xs font-semibold text-primary disabled:opacity-60">{loadingHistory ? 'Loading…' : 'Load older messages'}</button>}
           {visibleMessages.map((message, index) => {
             const prev = index > 0 ? visibleMessages[index - 1] : undefined
             const prevDate = prev ? new Date(prev.createdAt).toDateString() : ''

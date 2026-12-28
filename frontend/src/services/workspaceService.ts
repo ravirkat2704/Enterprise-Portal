@@ -201,6 +201,17 @@ export type EmployeeProfile = {
   organizationId?: string
 }
 
+async function loadAllPages<T>(path: string): Promise<{ items: T[]; pagination: PaginationMeta }> {
+  const separator = path.includes('?') ? '&' : '?'
+  const first = await apiRequest<{ items: T[]; pagination: PaginationMeta }>(`${path}${separator}limit=100&page=1`)
+  const items = [...first.items]
+  for (let page = 2; page <= first.pagination.totalPages; page += 1) {
+    const next = await apiRequest<{ items: T[]; pagination: PaginationMeta }>(`${path}${separator}limit=100&page=${page}`)
+    items.push(...next.items)
+  }
+  return { items, pagination: first.pagination }
+}
+
 export const workspaceService = {
   // Organization Admin endpoints
   orgAnalytics: (orgId: string) =>
@@ -213,9 +224,7 @@ export const workspaceService = {
       recentActivity: ActivityItem[]
     }>(`/organizations/${encodeURIComponent(orgId)}/reports`),
   orgMembers: (orgId: string) =>
-    apiRequest<{ items: OrgMember[]; pagination: PaginationMeta }>(
-      `/organizations/${encodeURIComponent(orgId)}/members?limit=100`,
-    ),
+    loadAllPages<OrgMember>(`/organizations/${encodeURIComponent(orgId)}/members`),
   updateOrgMember: (
     orgId: string,
     membershipId: string,
@@ -284,15 +293,13 @@ export const workspaceService = {
       { method: 'PATCH', body: input },
     ),
   orgProjects: (orgId: string) =>
-    apiRequest<{ items: ProjectRecord[]; pagination: PaginationMeta }>(
-      `/organizations/${encodeURIComponent(orgId)}/projects?limit=100`,
-    ),
+    loadAllPages<ProjectRecord>(`/organizations/${encodeURIComponent(orgId)}/projects`),
   orgTasks: (orgId: string) =>
-    apiRequest<{ items: TaskRecord[]; pagination: PaginationMeta }>(`/organizations/${encodeURIComponent(orgId)}/tasks?limit=100`),
+    loadAllPages<TaskRecord>(`/organizations/${encodeURIComponent(orgId)}/tasks`),
   projectTasks: (projectId: string) =>
-    apiRequest<{ items: TaskRecord[]; pagination: PaginationMeta }>(`/projects/${encodeURIComponent(projectId)}/tasks?limit=100`),
-  projectDiscussion: (projectId: string) =>
-    apiRequest<{ items: ProjectDiscussionMessage[] }>(`/projects/${encodeURIComponent(projectId)}/discussion?limit=100`),
+    loadAllPages<TaskRecord>(`/projects/${encodeURIComponent(projectId)}/tasks`),
+  projectDiscussion: (projectId: string, page = 1) =>
+    apiRequest<{ items: ProjectDiscussionMessage[]; pagination: PaginationMeta }>(`/projects/${encodeURIComponent(projectId)}/discussion?limit=100&page=${page}`),
   postProjectDiscussion: (projectId: string, body: string) =>
     apiRequest<{ message: ProjectDiscussionMessage }>(`/projects/${encodeURIComponent(projectId)}/discussion`, {
       method: 'POST', body: { body },
@@ -326,9 +333,7 @@ export const workspaceService = {
       body: input,
     }),
   orgInvitations: (orgId: string) =>
-    apiRequest<{ items: OrgInvitation[]; pagination: PaginationMeta }>(
-      `/organizations/${encodeURIComponent(orgId)}/invitations?limit=100`,
-    ),
+    loadAllPages<OrgInvitation>(`/organizations/${encodeURIComponent(orgId)}/invitations`),
   inviteOrgMember: (
     orgId: string,
     input: {
@@ -426,7 +431,7 @@ export const workspaceService = {
       }>
     }>('/manager/dashboard'),
   managerProjects: () => apiRequest<{ items: ProjectRecord[] }>('/manager/projects'),
-  managerTasks: () => apiRequest<{ items: TaskRecord[]; pagination: PaginationMeta }>('/manager/tasks?limit=100'),
+  managerTasks: () => loadAllPages<TaskRecord>('/manager/tasks'),
   managerActivity: () => apiRequest<{ items: ActivityItem[] }>('/manager/activity'),
   managerRestrictEmployee: (
     membershipId: string,
@@ -494,7 +499,7 @@ export const workspaceService = {
       body: { status, ...options },
     }),
   taskHistory: (taskId: string) =>
-    apiRequest<{ items: TaskHistoryRecord[] }>(`/tasks/${encodeURIComponent(taskId)}/history`),
+    loadAllPages<TaskHistoryRecord>(`/tasks/${encodeURIComponent(taskId)}/history`),
   taskRelationships: (taskId: string) =>
     apiRequest<TaskRelationRecord>(`/tasks/${encodeURIComponent(taskId)}/relationships`),
   addTaskDependency: (taskId: string, predecessorTaskId: string) =>
@@ -529,7 +534,7 @@ export const workspaceService = {
       tasks: TaskMetrics
     }>('/employee/dashboard'),
   employeeTasks: () =>
-    apiRequest<{ items: TaskRecord[]; pagination: PaginationMeta }>('/employee/tasks?limit=100'),
+    loadAllPages<TaskRecord>('/employee/tasks'),
   employeeProjects: () => apiRequest<{ items: ProjectRecord[] }>('/employee/projects'),
   employeeActivity: () => apiRequest<{ items: ActivityItem[] }>('/employee/activity'),
   employeeProfile: () => apiRequest<{ profile: EmployeeProfile }>('/employee/profile'),
@@ -546,7 +551,7 @@ export const workspaceService = {
 
   // Notifications
   notifications: (unread = false) =>
-    apiRequest<{ items: NotificationRecord[] }>('/notifications?limit=100' + (unread ? '&unread=true' : '')),
+    loadAllPages<NotificationRecord>('/notifications' + (unread ? '?unread=true' : '')),
   notificationPreferences: () =>
     apiRequest<{ preferences: NotificationPreferences }>('/notifications/preferences'),
   updateNotificationPreferences: (preferences: Partial<NotificationPreferences>) =>

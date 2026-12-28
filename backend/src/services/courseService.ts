@@ -16,7 +16,7 @@ import {
   recordAuditLog,
 } from './auditService.js'
 
-const ACTIVE_REQUEST_STATUSES: CourseRequestStatus[] = ['pending_routing', 'pending_manager', 'approved']
+const ACTIVE_REQUEST_STATUSES: CourseRequestStatus[] = ['pending_routing', 'pending_manager']
 
 function emitCourseRequestUpdate(request: CourseRequestDocument): void {
   const payload = {
@@ -202,7 +202,13 @@ export async function submitCourseRequest(actor: AuthContext, courseId: string, 
     employeeUserId: toObjectId(actor.userId, 'userId'),
     status: { $in: ACTIVE_REQUEST_STATUSES },
   })
-  if (existing) throw new AppError(409, 'You already have an active course request. You can choose another course after it is declined.', 'ACTIVE_COURSE_REQUEST_EXISTS')
+  if (existing) throw new AppError(409, 'You already have a course request awaiting a decision.', 'ACTIVE_COURSE_REQUEST_EXISTS')
+
+  // Older approved requests may still hold the unique pending-request slot.
+  await CourseRequestModel.updateMany(
+    { employeeUserId: toObjectId(actor.userId, 'userId'), status: 'approved' },
+    { $unset: { activeEmployeeUserId: 1 } },
+  )
 
   let request
   try {
@@ -219,7 +225,7 @@ export async function submitCourseRequest(actor: AuthContext, courseId: string, 
     })
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
-      throw new AppError(409, 'You already have an active course request. You can choose another course after it is declined.', 'ACTIVE_COURSE_REQUEST_EXISTS')
+      throw new AppError(409, 'You already have a course request awaiting a decision.', 'ACTIVE_COURSE_REQUEST_EXISTS')
     }
     throw error
   }
@@ -305,6 +311,9 @@ export async function routeCourseRequestToOrganization(
 ) {
   const request = await CourseRequestModel.findById(toObjectId(requestId, 'requestId'))
   if (!request) throw new AppError(404, 'Course request not found.', 'NOT_FOUND')
+  if (request.status !== 'pending_routing') {
+    throw new AppError(409, 'Only pending course requests can be routed.', 'INVALID_STATUS')
+  }
   const organization = await OrganizationModel.findOne({
     _id: toObjectId(organizationId, 'organizationId'),
     status: 'active',
@@ -567,7 +576,7 @@ export async function decideCourseRequest(
   })
   if (!course || !manager) throw new AppError(403, 'This request must be reassigned by your organization admin.', 'MANAGER_DOMAIN_MISMATCH')
   request.status = decision === 'approve' ? 'approved' : 'rejected'
-  if (decision === 'reject') request.activeEmployeeUserId = undefined
+  request.activeEmployeeUserId = undefined
   request.decidedAt = new Date()
   request.decisionReason = reason?.trim()
   await request.save()

@@ -167,6 +167,13 @@ export async function createOrganization(
     slug = `${baseSlug}-${suffix}`
   }
 
+  const selectedPlan = input.planId
+    ? await PlanModel.findById(toObjectId(input.planId, 'planId'))
+    : null
+  if (input.planId && (!selectedPlan || !selectedPlan.isActive)) {
+    throw new AppError(400, 'Selected plan is unavailable.', 'INVALID_PLAN')
+  }
+
   const org = await OrganizationModel.create({
     name: input.name.trim(),
     slug,
@@ -177,14 +184,10 @@ export async function createOrganization(
     status: 'active',
   })
 
-  if (input.planId) {
-    const plan = await PlanModel.findById(toObjectId(input.planId, 'planId'))
-    if (!plan || !plan.isActive) {
-      throw new AppError(400, 'Selected plan is unavailable.', 'INVALID_PLAN')
-    }
+  if (selectedPlan) {
     const sub = await SubscriptionModel.create({
       organizationId: org._id,
-      planId: plan._id,
+      planId: selectedPlan._id,
       status: 'active',
     })
     org.subscriptionId = sub._id

@@ -231,10 +231,14 @@ export async function getEmployeeDashboardAnalytics(
   const orgObjectId = new mongoose.Types.ObjectId(actor.organizationId)
   const membershipId = actor.membership._id
   const { start, end } = parseDateRange(query.from, query.to)
+  const activeProjectIds = await ProjectModel.distinct('_id', {
+    organizationId: orgObjectId, deletedAt: { $exists: false },
+  })
 
   const taskMatch: Record<string, unknown> = {
     organizationId: orgObjectId,
     assigneeMembershipId: membershipId,
+    projectId: { $in: activeProjectIds },
   }
   if (start || end) {
     taskMatch.createdAt = {
@@ -245,7 +249,7 @@ export async function getEmployeeDashboardAnalytics(
 
   const [taskSummary, recentTasks] = await Promise.all([
     summarizeTasks(taskMatch),
-    TaskModel.find({ ...taskMatch, deletedAt: { $exists: false } })
+    TaskModel.find({ ...taskMatch, deletedAt: { $exists: false }, status: { $nin: ['completed', 'cancelled'] } })
       .sort({ deadline: 1, createdAt: -1 })
       .limit(10)
       .lean(),

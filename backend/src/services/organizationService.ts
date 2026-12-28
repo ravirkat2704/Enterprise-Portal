@@ -203,6 +203,15 @@ export async function updateOrganizationMember(
         status: 'active',
       })
       if (!manager) throw new AppError(400, 'Invalid reporting manager for this organization.', 'INVALID_MANAGER')
+      const visited = new Set<string>([target._id.toString()])
+      let current: typeof manager | null = manager
+      while (current) {
+        const id = current._id.toString()
+        if (visited.has(id)) throw new AppError(400, 'This assignment would create a reporting cycle.', 'INVALID_MANAGER')
+        visited.add(id)
+        if (!current.managerMembershipId) break
+        current = await MembershipModel.findOne({ _id: current.managerMembershipId, organizationId: orgObjectId })
+      }
       target.managerMembershipId = manager._id
     }
   }

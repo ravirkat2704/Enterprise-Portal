@@ -186,7 +186,6 @@ async function gatherReportData(
         ...(hasDateFilter ? { createdAt: dateFilter } : {}),
       })
         .sort({ createdAt: -1 })
-        .limit(500)
         .lean()
       return {
         title: 'Platform Users Report',
@@ -205,7 +204,6 @@ async function gatherReportData(
       hasDateFilter ? { createdAt: dateFilter } : {},
     )
       .sort({ createdAt: -1 })
-      .limit(500)
       .lean()
     return {
       title: 'Platform Organizations Report',
@@ -221,7 +219,7 @@ async function gatherReportData(
   }
 
   const orgObjectId = toObjectId(organizationId ?? '', 'organizationId')
-  const frontendOrigin = getEnv().FRONTEND_URL.replace(/\/+$/, '')
+  const frontendOrigin = (getEnv().BACKEND_PUBLIC_URL ?? getEnv().FRONTEND_URL).replace(/\/+$/, '')
 
   if (reportType === 'projects') {
     const filter: Record<string, unknown> = {
@@ -232,7 +230,7 @@ async function gatherReportData(
     if (actor && !actor.isSuperadmin && actor.membership?.role === 'manager') {
       filter.managerMembershipId = actor.membership._id
     }
-    const projects = await ProjectModel.find(filter).sort({ createdAt: -1 }).limit(500).lean()
+    const projects = await ProjectModel.find(filter).sort({ createdAt: -1 }).lean()
     const projectIds = projects.map((p) => p._id)
     const attachments = projectIds.length
       ? await AttachmentModel.find({
@@ -308,7 +306,6 @@ async function gatherReportData(
 
   const tasks = await TaskModel.find(taskFilter)
     .sort({ createdAt: -1 })
-    .limit(1000)
     .select('projectId title status priority deadline assigneeMembershipId reviewedByMembershipId reviewDecision reviewedAt completedAt cancelledAt createdAt')
     .lean()
 

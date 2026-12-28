@@ -128,20 +128,16 @@ export default function ManagerDashboardPage() {
   const loadData = useCallback(async (showToast = false) => {
     setBusy(true)
     try {
-      const [dash, projs, tks, act, requests] = await Promise.all([
-        workspaceService.managerDashboard(),
-        workspaceService.managerProjects(),
-        workspaceService.managerTasks(),
-        workspaceService.managerActivity(),
-        courseService.managerRequests(),
+      const results = await Promise.allSettled([
+        workspaceService.managerDashboard().then((data) => { setMembers(data.directReports); setMetrics(data.tasks) }),
+        workspaceService.managerProjects().then((data) => setProjects(data.items)),
+        workspaceService.managerTasks().then((data) => setTasks(data.items)),
+        workspaceService.managerActivity().then((data) => setActivity(data.items)),
+        courseService.managerRequests().then((data) => setCourseRequests(data.items)),
       ])
-      setMembers(dash.directReports)
-      setMetrics(dash.tasks)
-      setProjects(projs.items)
-      setTasks(tks.items)
-      setActivity(act.items)
-      setCourseRequests(requests.items)
-      if (showToast) announce('Manager workspace synced.')
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed?.status === 'rejected') announce(failed.reason instanceof Error ? failed.reason.message : 'Some workspace data could not be loaded.')
+      else if (showToast) announce('Manager workspace synced.')
     } catch (cause) {
       announce(cause instanceof Error ? cause.message : 'Failed to load manager workspace.')
     } finally {
