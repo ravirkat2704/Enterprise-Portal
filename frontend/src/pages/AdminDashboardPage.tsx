@@ -50,6 +50,7 @@ import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
+import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
@@ -883,12 +884,15 @@ export default function AdminDashboardPage() {
           />
         )}
         {section === 'Course requests' && (
+          <div className="space-y-5">
           <OrganizationCourseRequestsView
             requests={courseRequests}
             managers={members.filter((member) => member.role === 'manager' && member.status === 'active')}
             onAssign={handleAssignCourseManager}
             onDecline={setDecliningCourseRequest}
           />
+          <CourseApprovalHistory requests={courseRequests} />
+          </div>
         )}
         {section === 'Reports' && <AdminReports busy={busy} onExport={handleExport} />}
         {section === 'Organization Settings' && (

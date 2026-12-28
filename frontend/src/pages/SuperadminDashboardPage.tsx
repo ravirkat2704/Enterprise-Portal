@@ -50,6 +50,7 @@ import { UserProfilePreviewModal, type ProfileInspectTarget } from '../component
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
 import { courseService } from '../services/courseService'
+import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
 import type { CourseRecord, CourseRequestRecord } from '../types/courses'
 import {
   superadminService,
@@ -224,6 +225,9 @@ export default function SuperadminDashboardPage() {
     if (access !== 'allowed') return
     return subscribeToRealtime({
       onWorkspaceEvent: (event) => {
+        if (section === 'Courses & Requests' && event === 'course_request:updated') {
+          void courseService.platformRequests().then((result) => setCourseRequests(result.items)).catch(() => undefined)
+        }
         if (section === 'Overview' && event === 'activity:new') void loadOverviewData()
         if (['org:updated', 'org:deleted', 'member:updated'].includes(event)) {
           void loadOverviewData()
@@ -731,15 +735,15 @@ export default function SuperadminDashboardPage() {
   async function handleDeclineCourseRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!decliningRequest) return
+    const request = decliningRequest
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
     setBusy(true)
     try {
-      const result = await courseService.declinePlatformRequest(decliningRequest.id, reason || undefined)
-      setCourseRequests((current) => current.map((item) => (item.id === decliningRequest.id ? result.request : item)))
-      const employeeName = decliningRequest.employee.fullName
+      const result = await courseService.declinePlatformRequest(request.id, reason || undefined)
+      setCourseRequests((current) => current.map((item) => item.id === request.id ? result.request : item))
       setDecliningRequest(null)
-      showNotice(`Declined course request from ${employeeName}.`)
-      void refreshSlices(['courseRequests', 'logs'])
+      showNotice(`Course request from ${request.employee.fullName} declined.`)
+      await refreshSlices(['courseRequests', 'logs'])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Could not decline course request.')
     } finally {
@@ -1011,6 +1015,7 @@ export default function SuperadminDashboardPage() {
           />
         )}
         {section === 'Courses & Requests' && (
+          <div className="space-y-5">
           <CoursesAndRequestsView
             courses={courses}
             requests={courseRequests}
@@ -1024,6 +1029,8 @@ export default function SuperadminDashboardPage() {
             onCreateCourse={handleCreateCourse}
             onToggleActive={handleCourseActive}
           />
+          <CourseApprovalHistory requests={courseRequests} />
+          </div>
         )}
       </CommandShell>
 

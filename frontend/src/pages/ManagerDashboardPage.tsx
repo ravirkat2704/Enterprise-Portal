@@ -40,6 +40,7 @@ import { UserProfilePreviewModal, type ProfileInspectTarget } from '../component
 import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanBoard'
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
+import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
@@ -453,12 +454,15 @@ export default function ManagerDashboardPage() {
           />
         )}
         {view === 'Course requests' && (
+          <div className="space-y-5">
           <CourseRequestsView
             requests={courseRequests}
             domains={user?.courseDomains ?? []}
             busy={busy}
             onDecision={decideCourseRequest}
           />
+          <CourseApprovalHistory requests={courseRequests} />
+          </div>
         )}
         {view === 'Reports' && (
           <Reports

@@ -36,6 +36,7 @@ import { ActivityLedgerPanel } from '../components/dashboard/ActivityLedgerPanel
 import { KanbanBoard } from '../components/dashboard/KanbanBoard'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
+import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
@@ -211,13 +212,14 @@ export default function EmployeeDashboardPage() {
   }, [projects, tasks])
 
   useEffect(() => {
-    if (access !== 'allowed' || view !== 'Courses') return
+    if (access !== 'allowed') return
     const syncCourseUpdates = () => {
       if (document.visibilityState === 'visible') void loadCourses(false)
     }
+    void Promise.resolve().then(syncCourseUpdates)
     const timer = window.setInterval(syncCourseUpdates, 20_000)
     return () => window.clearInterval(timer)
-  }, [access, loadCourses, view])
+  }, [access, loadCourses])
 
   useEffect(() => {
     if (!selected) return
@@ -434,6 +436,8 @@ export default function EmployeeDashboardPage() {
           />
         )}
         {view === 'Overview' && (
+          <div className="space-y-6">
+          <CourseApprovalHistory requests={courseRequests} employeeView />
           <Overview
             user={user}
             tasks={tasks}
@@ -450,6 +454,7 @@ export default function EmployeeDashboardPage() {
             nextAction={nextAction}
             update={changeStatus}
           />
+          </div>
         )}
         {view === 'My projects' && <MyProjects projects={projects} tasks={tasks} onDiscuss={setDiscussionProject} />}
         {view === 'Activity' && <ActivityFeed activity={activity} />}
