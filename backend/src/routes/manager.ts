@@ -58,7 +58,10 @@ router.get(
       managerMembershipId: request.auth!.membership!._id,
       status: { $ne: 'removed' },
     })
-      .populate<{ userId: { fullName: string; email: string } }>('userId', 'fullName email')
+      .populate<{ userId: { fullName: string; email: string; phone?: string; avatarUrl?: string } }>(
+        'userId',
+        'fullName email phone avatarUrl',
+      )
       .lean()
 
     response.json({
@@ -66,6 +69,8 @@ router.get(
         membershipId: m._id.toString(),
         fullName: m.userId?.fullName ?? '',
         email: m.userId?.email ?? '',
+        phone: m.userId?.phone,
+        avatarUrl: m.userId?.avatarUrl,
         role: m.role,
         designation: m.designation,
         status: m.status,

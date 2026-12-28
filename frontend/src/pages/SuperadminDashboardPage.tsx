@@ -107,6 +107,7 @@ export default function SuperadminDashboardPage() {
   const [dialog, setDialog] = useState<'organization' | 'invite' | 'plan' | null>(null)
   const [decliningRequest, setDecliningRequest] = useState<CourseRequestRecord | null>(null)
   const [editingOrg, setEditingOrg] = useState<OrganizationRecord | null>(null)
+  const [deletingOrg, setDeletingOrg] = useState<OrganizationRecord | null>(null)
   const [editingPerson, setEditingPerson] = useState<{
     id: string
     fullName: string
@@ -224,7 +225,15 @@ export default function SuperadminDashboardPage() {
     return subscribeToRealtime({
       onWorkspaceEvent: (event) => {
         if (section === 'Overview' && event === 'activity:new') void loadOverviewData()
-        if (section === 'Projects & Tasks' && ['task:created', 'task:updated', 'project:updated'].includes(event)) {
+        if (['org:updated', 'org:deleted', 'member:updated'].includes(event)) {
+          void loadOverviewData()
+          void superadminService.hierarchy().then((res) => setHierarchy(res.organizations)).catch(() => undefined)
+          void courseService.platformRequests().then((res) => setCourseRequests(res.items)).catch(() => undefined)
+        }
+        if (event === 'course_request:updated') {
+          void courseService.platformRequests().then((res) => setCourseRequests(res.items)).catch(() => undefined)
+        }
+        if (section === 'Projects & Tasks' && ['task:created', 'task:updated', 'project:updated', 'org:deleted'].includes(event)) {
           setPlatformWorkRevision((value) => value + 1)
         }
       },
@@ -505,6 +514,24 @@ export default function SuperadminDashboardPage() {
       void refreshSlices(['overview', 'orgs', 'hierarchy', 'logs'])
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to update organization.')
+    }
+  }
+
+  async function handleDeleteOrganization() {
+    if (!deletingOrg) return
+    setBusy(true)
+    try {
+      const result = await superadminService.deleteOrganization(deletingOrg.id)
+      const deletedName = deletingOrg.name
+      setDeletingOrg(null)
+      showNotice(
+        `Deleted "${deletedName}". ${result.unassignedCount} member(s) unassigned with emails preserved.`,
+      )
+      void refreshSlices(['overview', 'orgs', 'people', 'hierarchy', 'invites', 'courseRequests', 'logs'])
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Could not delete organization.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -841,6 +868,7 @@ export default function SuperadminDashboardPage() {
                       list={filteredOrgs}
                       onEditOrg={setEditingOrg}
                       onToggleArchive={handleOrgToggleArchive}
+                      onDeleteOrg={setDeletingOrg}
                       onNewOrg={() => setDialog('organization')}
                     />
                   )}
@@ -887,6 +915,7 @@ export default function SuperadminDashboardPage() {
             list={filteredOrgs}
             onEditOrg={setEditingOrg}
             onToggleArchive={handleOrgToggleArchive}
+            onDeleteOrg={setDeletingOrg}
             onNewOrg={() => setDialog('organization')}
           />
         )}
@@ -1155,6 +1184,44 @@ export default function SuperadminDashboardPage() {
           </form>
         </CommandModal>
       )}
+
+      {deletingOrg && (
+        <CommandModal
+          eyebrow="Destructive Action"
+          title={`Delete ${deletingOrg.name}`}
+          titleId="delete-org-modal-title"
+          onClose={() => setDeletingOrg(null)}
+        >
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-text">
+              Deleting <b>{deletingOrg.name}</b> will permanently remove the organization and its projects,
+              tasks, departments, teams, invitations, and organization audit logs.
+            </p>
+            <p className="rounded-xl border border-amber-200 bg-[#fdf8ed] px-3.5 py-2.5 text-xs text-[#7a5a1e]">
+              All assigned Admins, Managers, and Employees will be moved to <b>Unassigned</b>. Their user
+              accounts and email addresses remain preserved so no one can re-register with their emails.
+            </p>
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setDeletingOrg(null)}
+                className="sr-btn-glass rounded-xl px-4 py-2.5 text-xs font-semibold text-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleDeleteOrganization()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:opacity-60"
+              >
+                <Trash2 className="size-3.5" />
+                {busy ? 'Deleting…' : 'Delete organization'}
+              </button>
+            </div>
+          </div>
+        </CommandModal>
+      )}
     </>
   )
 }
@@ -1413,6 +1480,7 @@ function OrganizationsView({
   list,
   onEditOrg,
   onToggleArchive,
+  onDeleteOrg,
   onNewOrg,
 }: {
   search: string
@@ -1422,6 +1490,7 @@ function OrganizationsView({
   list: OrganizationRecord[]
   onEditOrg: (org: OrganizationRecord) => void
   onToggleArchive: (org: OrganizationRecord) => void
+  onDeleteOrg: (org: OrganizationRecord) => void
   onNewOrg: () => void
 }) {
   return (
@@ -1495,6 +1564,12 @@ function OrganizationsView({
                   >
                     {o.status === 'archived' ? 'Reactivate' : 'Archive'}
                   </button>
+                  <button
+                    onClick={() => onDeleteOrg(o)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-[#f5eaea] px-2.5 py-1.5 text-[11px] font-semibold text-[#7a2e2e]"
+                  >
+                    <Trash2 className="size-3" /> Delete
+                  </button>
                 </div>
               </div>
             </div>
@@ -1544,6 +1619,13 @@ function OrganizationsView({
                         className="sr-btn-glass rounded-lg px-3 py-1.5 text-[11px] font-semibold text-text"
                       >
                         {o.status === 'archived' ? 'Reactivate' : 'Archive'}
+                      </button>
+                      <button
+                        onClick={() => onDeleteOrg(o)}
+                        title="Delete organization"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-[#f5eaea] px-2.5 py-1.5 text-[11px] font-semibold text-[#7a2e2e] transition hover:bg-rose-100"
+                      >
+                        <Trash2 className="size-3" /> Delete
                       </button>
                     </div>
                   </td>
@@ -1640,12 +1722,15 @@ function PeopleView({
                 <div className="flex min-w-0 items-center gap-2.5">
                   <CommandAvatar
                     name={p.fullName}
+                    avatarUrl={p.avatarUrl}
                     onClick={() =>
                       setInspectPerson({
                         fullName: p.fullName,
                         email: p.email,
+                        phone: p.phone,
                         designation: p.designation,
                         role: p.role,
+                        avatarUrl: p.avatarUrl,
                       })
                     }
                   />
@@ -1729,12 +1814,15 @@ function PeopleView({
                     <div className="flex items-center gap-2.5">
                       <CommandAvatar
                         name={p.fullName}
+                        avatarUrl={p.avatarUrl}
                         onClick={() =>
                           setInspectPerson({
                             fullName: p.fullName,
                             email: p.email,
+                            phone: p.phone,
                             designation: p.designation,
                             role: p.role,
+                            avatarUrl: p.avatarUrl,
                           })
                         }
                       />
@@ -1855,9 +1943,10 @@ function HierarchyView({
                             key={m.membershipId}
                             className="my-1.5 flex flex-wrap items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-surface sm:flex-nowrap sm:gap-3 sm:px-2.5"
                           >
-                            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-teal-100 to-purple-100 text-[10px] font-bold text-text">
-                              {(m.fullName || 'U').slice(0, 2).toUpperCase()}
-                            </span>
+                            <CommandAvatar
+                              name={m.fullName || m.email || 'U'}
+                              avatarUrl={m.avatarUrl}
+                            />
                             <div className="min-w-0 flex-1">
                               <b className="block truncate text-xs text-text">
                                 {m.fullName || m.email}

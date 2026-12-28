@@ -9,6 +9,7 @@ import { parsePagination } from '../utils/pagination.js'
 import { toObjectId } from '../utils/validation.js'
 import {
   createNotification,
+  emitPlatformEvent,
   emitUserEvent,
   emitWorkspaceEvent,
   recordActivityEvent,
@@ -27,6 +28,8 @@ function emitCourseRequestUpdate(request: CourseRequestDocument): void {
   }
   if (request.organizationId) {
     emitWorkspaceEvent(request.organizationId.toString(), undefined, 'course_request:updated', payload)
+  } else {
+    emitPlatformEvent('course_request:updated', payload)
   }
   emitUserEvent(request.employeeUserId.toString(), 'course_request:updated', payload)
 }

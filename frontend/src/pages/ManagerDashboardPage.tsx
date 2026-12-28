@@ -177,6 +177,17 @@ export default function ManagerDashboardPage() {
         if (timer) window.clearTimeout(timer)
         timer = window.setTimeout(() => {
           void loadData(false)
+          if (['org:updated', 'org:deleted', 'member:updated'].includes(event)) {
+            void authService
+              .currentUser(true)
+              .then((account) => {
+                setUser(account)
+                if ((account.role !== 'manager' && account.role !== 'admin') || !account.organizationId) {
+                  setAccess('denied')
+                }
+              })
+              .catch(() => window.location.replace('/login'))
+          }
         }, 400)
       },
     })
@@ -364,7 +375,7 @@ export default function ManagerDashboardPage() {
   return (
     <>
       <CommandShell
-        brandTitle="Enterprise"
+        brandTitle={user?.organizationName || 'Enterprise'}
         brandSubtitle="Team Manager"
         brandIcon={BriefcaseBusiness}
         scopeBadge="Team Scope"

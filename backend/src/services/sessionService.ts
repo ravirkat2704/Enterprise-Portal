@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 import { getAccessSecret, getEnv } from '../config/env.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
+import { disconnectUserSockets } from './auditService.js'
 import { AppError } from '../utils/errors.js'
 
 export interface SessionMetadata {
@@ -183,5 +184,6 @@ export async function revokeAllUserSessions(
     { userId, revokedAt: { $exists: false } },
     { $set: { revokedAt: new Date(), revokedReason: reason } },
   )
+  disconnectUserSockets(userId.toString())
 }
 

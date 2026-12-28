@@ -19,6 +19,7 @@ export interface PublicAuthUserDto {
   accountStatus?: 'active' | 'restricted' | 'blocked' | 'suspended' | 'deleted'
   membershipStatus?: 'active' | 'restricted' | 'blocked' | 'removed'
   organizationId?: string
+  organizationName?: string
   membershipId?: string
   designation?: string
   phone?: string
@@ -37,6 +38,7 @@ export function toPublicAuthUser(auth: AuthContext): PublicAuthUserDto {
     ...(auth.user?.accountStatus ? { accountStatus: auth.user.accountStatus } : {}),
     ...(auth.membership?.status ? { membershipStatus: auth.membership.status } : {}),
     ...(auth.organizationId ? { organizationId: auth.organizationId } : {}),
+    ...(auth.organizationName ? { organizationName: auth.organizationName } : {}),
     ...(auth.membership?._id ? { membershipId: auth.membership._id.toString() } : {}),
     ...(auth.membership?.designation ? { designation: auth.membership.designation } : {}),
     ...(auth.user?.phone ? { phone: auth.user.phone } : {}),
@@ -126,6 +128,7 @@ export async function resolveAuthContextForUser(
     email: user.email,
     role: selected.role,
     organizationId: selected.organizationId.toString(),
+    organizationName: org.name,
     membershipId: selected._id.toString(),
     isSuperadmin: false,
     user,

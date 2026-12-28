@@ -207,6 +207,17 @@ export default function AdminDashboardPage() {
         if (timer) window.clearTimeout(timer)
         timer = window.setTimeout(() => {
           void loadOrganization(orgId, false)
+          if (['org:updated', 'org:deleted', 'member:updated'].includes(event)) {
+            void authService
+              .currentUser(true)
+              .then((account) => {
+                setUser(account)
+                if (account.role !== 'admin' || !account.organizationId) {
+                  setAccess('denied')
+                }
+              })
+              .catch(() => window.location.replace('/login'))
+          }
         }, 400)
       },
     })
@@ -1540,6 +1551,7 @@ function Members({
                 <div className="flex min-w-0 items-center gap-2.5">
                   <CommandAvatar
                     name={member.fullName}
+                    avatarUrl={member.avatarUrl}
                     onClick={() =>
                       setInspectPerson({
                         fullName: member.fullName,
@@ -1547,6 +1559,7 @@ function Members({
                         phone: member.phone,
                         designation: member.designation,
                         role: member.role,
+                        avatarUrl: member.avatarUrl,
                       })
                     }
                   />
@@ -1632,6 +1645,7 @@ function Members({
                     <div className="flex items-center gap-2.5">
                       <CommandAvatar
                         name={member.fullName}
+                        avatarUrl={member.avatarUrl}
                         onClick={() =>
                           setInspectPerson({
                             fullName: member.fullName,
@@ -1639,6 +1653,7 @@ function Members({
                             phone: member.phone,
                             designation: member.designation,
                             role: member.role,
+                            avatarUrl: member.avatarUrl,
                           })
                         }
                       />

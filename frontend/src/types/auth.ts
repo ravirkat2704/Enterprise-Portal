@@ -10,6 +10,7 @@ export interface AuthUser {
   accountStatus?: 'active' | 'restricted' | 'blocked' | 'suspended' | 'deleted'
   membershipStatus?: 'active' | 'restricted' | 'blocked' | 'removed'
   organizationId?: string
+  organizationName?: string
   membershipId?: string
   designation?: string
   phone?: string
