@@ -51,7 +51,14 @@ function proxyHttp(req, res) {
 }
 
 const server = http.createServer((req, res) => {
-  const rawPath = decodeURIComponent((req.url || '/').split('?')[0])
+  let rawPath
+  try {
+    rawPath = decodeURIComponent((req.url || '/').split('?')[0])
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ message: 'Malformed request path.' }))
+    return
+  }
   if (backendOrigin && isProxyPath(rawPath)) {
     proxyHttp(req, res)
     return

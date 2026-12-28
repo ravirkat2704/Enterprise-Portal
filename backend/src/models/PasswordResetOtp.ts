@@ -32,6 +32,7 @@ const passwordResetOtpSchema = new Schema<PasswordResetOtpDocument>(
 )
 
 passwordResetOtpSchema.index({ email: 1, consumedAt: 1, expiresAt: -1 })
+passwordResetOtpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
 export const PasswordResetOtpModel: Model<PasswordResetOtpDocument> =
   mongoose.models.PasswordResetOtp ||

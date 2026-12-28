@@ -3,6 +3,7 @@ import mongoose, { Schema, type Document, type Model } from 'mongoose'
 export interface RefreshSessionDocument extends Document {
   userId: mongoose.Types.ObjectId
   tokenHash: string
+  accessTokenJti: string
   familyId: string
   expiresAt: Date
   revokedAt?: Date
@@ -18,6 +19,7 @@ const refreshSessionSchema = new Schema<RefreshSessionDocument>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     tokenHash: { type: String, required: true, unique: true, select: false },
+    accessTokenJti: { type: String, required: true, select: false },
     familyId: { type: String, required: true, index: true },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date },
@@ -30,6 +32,7 @@ const refreshSessionSchema = new Schema<RefreshSessionDocument>(
 )
 
 refreshSessionSchema.index({ userId: 1, revokedAt: 1, expiresAt: 1 })
+refreshSessionSchema.index({ accessTokenJti: 1 }, { unique: true, sparse: true })
 refreshSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
 export const RefreshSessionModel: Model<RefreshSessionDocument> =

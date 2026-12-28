@@ -3,9 +3,7 @@ import { createApp } from './app.js'
 import { connectToDatabase, disconnectFromDatabase } from './config/database.js'
 import { validateStartupEnv } from './config/env.js'
 import { logger } from './config/logger.js'
-import { CourseRequestModel } from './models/CourseRequest.js'
-import { DiscussionMessageModel } from './models/DiscussionMessage.js'
-import { MonthlyReportRunModel } from './models/MonthlyReportRun.js'
+import * as models from './models/index.js'
 import { attachSocketServer, closeRealtimeConnections } from './realtime/socketServer.js'
 import { startMonthlyPerformanceReportScheduler, stopMonthlyPerformanceReportScheduler } from './services/monthlyReportService.js'
 
@@ -24,11 +22,11 @@ async function connectWithRetry(): Promise<void> {
   while (!shuttingDown) {
     try {
       await connectToDatabase(env.MONGODB_URI)
-      await Promise.all([
-        CourseRequestModel.createIndexes(),
-        DiscussionMessageModel.createIndexes(),
-        MonthlyReportRunModel.createIndexes(),
-      ])
+      const modelIndexes = Object.values(models).flatMap((model) => {
+        if (typeof model !== 'function' || !('createIndexes' in model)) return []
+        return [(model as { createIndexes: () => Promise<unknown> }).createIndexes()]
+      })
+      await Promise.all(modelIndexes)
       startMonthlyPerformanceReportScheduler()
       return
     } catch (error) {

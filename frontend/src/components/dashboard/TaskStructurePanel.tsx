@@ -354,6 +354,7 @@ export function TaskStructurePanel({
                   <iframe
                     title={previewDoc.originalName}
                     src={inlineUrl(previewDoc.id)}
+                    sandbox=""
                     referrerPolicy="no-referrer"
                     className="h-full min-h-[75vh] w-full rounded-xl border border-border bg-white"
                   />

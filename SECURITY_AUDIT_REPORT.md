@@ -223,6 +223,16 @@
 3. **Short term:** Address stale sockets and large/unbounded workloads, add API baseline throttling, resolve the transitive advisories, add the iframe sandbox, and test transaction/error recovery paths.
 4. **Ongoing:** Run online dependency scans in CI, exercise backup/restore and deployment rollback, and measure representative production query plans.
 
+## Remediation Status (2026-12-28)
+
+TypeScript no-output checks and ESLint passed for both applications, and the six backend unit/security tests passed. MongoDB integration tests and hosted-production checks were not run.
+
+- **Implemented:** ERP-001 organization-room project/task and activity notifications now contain only a generic refresh signal; details remain in project and superadmin rooms. ERP-002 malformed frontend paths return HTTP 400. ERP-005 startup creates declared indexes for every exported Mongoose model. ERP-009 adds a baseline API limiter. ERP-012 adds an iframe sandbox. ERP-014 ties access tokens to active refresh-session records. ERP-015 applies the configured session duration to newly created refresh sessions. Password-reset OTP TTL cleanup was added for ERP-016.
+- **Implemented and dependency-verified:** ERP-010 pins patched `unzipper` 0.12.5 and `uuid` 11.1.1 under ExcelJS in the backend lockfile. `npm audit` reported zero vulnerabilities after the lockfile update, and the installed dependency tree resolves to those pinned versions.
+- **Already fixed in this checkout:** ERP-006 manager block/unblock/remove actions are rejected and the route is admin-only. ERP-013 superadmin logout uses the shared cache-clearing auth logout method.
+- **Partially addressed:** ERP-004 production startup rejects the rate-limit bypass, but limiter state remains process-local. ERP-007 session revocation disconnects sockets and invalidates associated access tokens, but needs integration verification. ERP-008 participant arrays are capped, organization analytics aggregate in MongoDB, and exports cap records/attachments; manager dashboards and platform hierarchy still load unbounded results. ERP-016 invitation and export cleanup needs retention and file-storage policy.
+- **Still open:** ERP-003 repository datasets/history handling; ERP-011 transaction and compensation design; live database index verification; MongoDB integration tests; browser verification of PDF previews; and production topology checks.
+
 ## I. Production Readiness Decision
 
 **NOT READY FOR PRODUCTION.** Code-level evidence shows a manager can reverse an admin block, organization members can receive project/task identifying realtime events without project-level authorization, and malformed request paths can crash the custom frontend server. The committed user dataset includes password hashes and personal/role data. Production index state and multi-instance abuse controls need explicit verification. Integration tests and a complete online dependency audit remain unavailable in this environment.

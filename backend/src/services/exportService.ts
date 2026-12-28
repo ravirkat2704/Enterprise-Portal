@@ -52,6 +52,14 @@ const MIME_BY_FORMAT: Record<ExportFormat, { mime: string; ext: string }> = {
   TXT: { mime: 'text/plain; charset=utf-8', ext: 'txt' },
 }
 
+const MAX_EXPORT_RECORDS = 10_000
+
+function assertExportRecordLimit(label: string, count: number): void {
+  if (count > MAX_EXPORT_RECORDS) {
+    throw new AppError(413, `This report exceeds the ${MAX_EXPORT_RECORDS.toLocaleString()} ${label} limit. Narrow the date range and try again.`, 'REPORT_TOO_LARGE')
+  }
+}
+
 interface ReportLink {
   label: string
   url: string
@@ -186,7 +194,9 @@ async function gatherReportData(
         ...(hasDateFilter ? { createdAt: dateFilter } : {}),
       })
         .sort({ createdAt: -1 })
+        .limit(MAX_EXPORT_RECORDS + 1)
         .lean()
+      assertExportRecordLimit('user', users.length)
       return {
         title: 'Platform Users Report',
         headers: ['ID', 'Full Name', 'Email', 'Account Status', 'Created At'],
@@ -204,7 +214,9 @@ async function gatherReportData(
       hasDateFilter ? { createdAt: dateFilter } : {},
     )
       .sort({ createdAt: -1 })
+      .limit(MAX_EXPORT_RECORDS + 1)
       .lean()
+    assertExportRecordLimit('organization', orgs.length)
     return {
       title: 'Platform Organizations Report',
       headers: ['ID', 'Name', 'Slug', 'Status', 'Created At'],
@@ -230,7 +242,11 @@ async function gatherReportData(
     if (actor && !actor.isSuperadmin && actor.membership?.role === 'manager') {
       filter.managerMembershipId = actor.membership._id
     }
-    const projects = await ProjectModel.find(filter).sort({ createdAt: -1 }).lean()
+    const projects = await ProjectModel.find(filter)
+      .sort({ createdAt: -1 })
+      .limit(MAX_EXPORT_RECORDS + 1)
+      .lean()
+    assertExportRecordLimit('project', projects.length)
     const projectIds = projects.map((p) => p._id)
     const attachments = projectIds.length
       ? await AttachmentModel.find({
@@ -240,8 +256,10 @@ async function gatherReportData(
           deletedAt: { $exists: false },
         })
           .sort({ createdAt: -1 })
+          .limit(MAX_EXPORT_RECORDS + 1)
           .lean()
       : []
+    assertExportRecordLimit('attachment', attachments.length)
 
     const nameMap = await resolveMembershipNames([
       ...projects.map((p) => p.managerMembershipId),
@@ -306,8 +324,10 @@ async function gatherReportData(
 
   const tasks = await TaskModel.find(taskFilter)
     .sort({ createdAt: -1 })
+    .limit(MAX_EXPORT_RECORDS + 1)
     .select('projectId title status priority deadline assigneeMembershipId reviewedByMembershipId reviewDecision reviewedAt completedAt cancelledAt createdAt')
     .lean()
+  assertExportRecordLimit('task', tasks.length)
 
   const taskIds = tasks.map((t) => t._id)
   const taskProjectIds = [...new Set(tasks.map((t) => t.projectId.toString()))]
@@ -322,9 +342,11 @@ async function gatherReportData(
           deletedAt: { $exists: false },
         })
           .sort({ createdAt: -1 })
+          .limit(MAX_EXPORT_RECORDS + 1)
           .lean()
       : Promise.resolve([]),
   ])
+  assertExportRecordLimit('attachment', taskAttachments.length)
 
   const projectMap = new Map(taskProjects.map((p) => [p._id.toString(), p.name]))
   const memberNameMap = await resolveMembershipNames([

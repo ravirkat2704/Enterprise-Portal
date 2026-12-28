@@ -65,6 +65,9 @@ export function validateStartupEnv(): AppEnv {
   if (env.NODE_ENV === 'production' && (!env.JWT_REFRESH_SECRET || env.JWT_REFRESH_SECRET.length < 32)) {
     throw new Error('JWT_REFRESH_SECRET must be set to at least 32 characters in production.')
   }
+  if (env.NODE_ENV === 'production' && process.env.DISABLE_RATE_LIMIT === 'true') {
+    throw new Error('DISABLE_RATE_LIMIT cannot be enabled in production.')
+  }
   if (Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASS)) {
     throw new Error('SMTP_USER and SMTP_PASS must both be configured when SMTP auth is used.')
   }

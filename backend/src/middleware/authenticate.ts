@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 import { getAccessSecret } from '../config/env.js'
 import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
+import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { UserModel, type UserDocument } from '../models/User.js'
 import { clearAuthCookies } from '../services/sessionService.js'
 import type { AuthContext } from '../types/express.js'
@@ -150,6 +151,19 @@ export async function authenticateTokenString(token: string): Promise<AuthContex
 
   if (!mongoose.Types.ObjectId.isValid(payload.sub!)) {
     throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
+  }
+
+  if (typeof payload.jti !== 'string') {
+    throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
+  }
+  const activeSession = await RefreshSessionModel.exists({
+    userId: payload.sub,
+    accessTokenJti: payload.jti,
+    revokedAt: { $exists: false },
+    expiresAt: { $gt: new Date() },
+  })
+  if (!activeSession) {
+    throw new AppError(401, 'Your session has been revoked. Please sign in again.', 'SESSION_REVOKED')
   }
 
   const user = await UserModel.findById(payload.sub)

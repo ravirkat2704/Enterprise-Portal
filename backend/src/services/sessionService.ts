@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 import { getAccessSecret, getEnv } from '../config/env.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
+import { PlatformSettingsModel } from '../models/PlatformSettings.js'
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
 import { disconnectUserSockets } from './auditService.js'
 import { AppError } from '../utils/errors.js'
@@ -18,12 +19,13 @@ export interface IssuedSession {
   refreshExpiresAt: Date
 }
 
-export function signAccessToken(userId: string, isSuperadmin: boolean): string {
+export function signAccessToken(userId: string, isSuperadmin: boolean): { token: string; jti: string } {
   const env = getEnv()
-  return jwt.sign(
+  const jti = generateOpaqueToken(12)
+  const token = jwt.sign(
     {
       sub: userId,
-      jti: generateOpaqueToken(12),
+      jti,
       isSuperadmin,
     },
     getAccessSecret(),
@@ -32,6 +34,13 @@ export function signAccessToken(userId: string, isSuperadmin: boolean): string {
       expiresIn: env.ACCESS_TOKEN_TTL as jwt.SignOptions['expiresIn'],
     },
   )
+  return { token, jti }
+}
+
+async function getSessionExpiry(): Promise<Date> {
+  const settings = await PlatformSettingsModel.findOne({ key: 'default' }).select('sessionDurationHours').lean()
+  const hours = settings?.sessionDurationHours ?? getEnv().REFRESH_TOKEN_TTL_DAYS * 24
+  return new Date(Date.now() + hours * 60 * 60 * 1000)
 }
 
 export function setAuthCookies(response: Response, session: IssuedSession): void {
@@ -79,13 +88,14 @@ export async function createRefreshSession(
   meta: SessionMetadata = {},
   familyId = generateOpaqueToken(16),
 ): Promise<IssuedSession> {
-  const env = getEnv()
   const rawRefresh = generateOpaqueToken(48)
-  const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const refreshExpiresAt = await getSessionExpiry()
+  const accessToken = signAccessToken(userId.toString(), isSuperadmin)
 
   await RefreshSessionModel.create({
     userId,
     tokenHash: sha256Hex(rawRefresh),
+    accessTokenJti: accessToken.jti,
     familyId,
     expiresAt: refreshExpiresAt,
     ipAddress: meta.ipAddress,
@@ -93,7 +103,7 @@ export async function createRefreshSession(
   })
 
   return {
-    accessToken: signAccessToken(userId.toString(), isSuperadmin),
+    accessToken: accessToken.token,
     refreshToken: rawRefresh,
     refreshExpiresAt,
   }
@@ -130,8 +140,8 @@ export async function rotateRefreshSession(
   const isSuperadmin = await isSuperadminResolver(existing.userId)
   const nextRawRefresh = generateOpaqueToken(48)
   const nextHash = sha256Hex(nextRawRefresh)
-  const env = getEnv()
-  const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const refreshExpiresAt = existing.expiresAt
+  const accessToken = signAccessToken(existing.userId.toString(), isSuperadmin)
 
   const rotated = await RefreshSessionModel.findOneAndUpdate(
     { _id: existing._id, revokedAt: { $exists: false } },
@@ -152,6 +162,7 @@ export async function rotateRefreshSession(
   await RefreshSessionModel.create({
     userId: existing.userId,
     tokenHash: nextHash,
+    accessTokenJti: accessToken.jti,
     familyId: existing.familyId,
     expiresAt: refreshExpiresAt,
     ipAddress: meta.ipAddress,
@@ -161,7 +172,7 @@ export async function rotateRefreshSession(
   return {
     userId: existing.userId,
     session: {
-      accessToken: signAccessToken(existing.userId.toString(), isSuperadmin),
+      accessToken: accessToken.token,
       refreshToken: nextRawRefresh,
       refreshExpiresAt,
     },

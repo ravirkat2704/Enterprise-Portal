@@ -119,7 +119,7 @@ const createProjectSchema = z
     priority: z.enum(['low', 'medium', 'high', 'critical']).optional(),
     status: z.enum(['planned', 'active', 'on_hold', 'completed', 'archived']).optional(),
     managerMembershipId: objectIdSchema.optional(),
-    participantMembershipIds: z.array(objectIdSchema).optional(),
+    participantMembershipIds: z.array(objectIdSchema).max(100).optional(),
   })
   .strict()
 
