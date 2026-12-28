@@ -744,6 +744,7 @@ export async function listOrganizationActivity(organizationId: string, query: Re
 
   const [items, total] = await Promise.all([
     ActivityEventModel.find({ organizationId: orgObjectId })
+      .populate<{ actorMembershipId: { role?: string } | null }>('actorMembershipId', 'role')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -759,6 +760,7 @@ export async function listOrganizationActivity(organizationId: string, query: Re
       entityId: e.entityId,
       summary: e.summary,
       actorName: e.actorName,
+      actorRole: e.actorMembershipId?.role,
       createdAt: e.createdAt,
     })),
     pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },

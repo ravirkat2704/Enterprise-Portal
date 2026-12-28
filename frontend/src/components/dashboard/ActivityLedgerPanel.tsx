@@ -21,26 +21,33 @@ export function ActivityLedgerPanel({
   title,
   subtitle,
   emptyText = 'No activity recorded yet.',
+  roleOptions,
 }: {
   activity: ActivityItem[]
   title: string
   subtitle: string
   emptyText?: string
+  roleOptions?: Array<'all' | 'admin' | 'manager' | 'employee'>
 }) {
   const [selectedDate, setSelectedDate] = useState('')
+  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'manager' | 'employee'>('all')
   const [page, setPage] = useState(1)
-  const [prevDate, setPrevDate] = useState(selectedDate)
+  const [prevFilterKey, setPrevFilterKey] = useState(`${selectedDate}|${roleFilter}`)
   const pageSize = 10
 
-  if (prevDate !== selectedDate) {
-    setPrevDate(selectedDate)
+  const filterKey = `${selectedDate}|${roleFilter}`
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey)
     setPage(1)
   }
 
   const filtered = useMemo(() => {
-    if (!selectedDate) return activity
-    return activity.filter((ev) => toLocalDateKey(ev.createdAt) === selectedDate)
-  }, [activity, selectedDate])
+    return activity.filter((ev) => {
+      if (selectedDate && toLocalDateKey(ev.createdAt) !== selectedDate) return false
+      if (roleOptions && roleFilter !== 'all' && ev.actorRole !== roleFilter) return false
+      return true
+    })
+  }, [activity, selectedDate, roleFilter, roleOptions])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, totalPages)
@@ -56,6 +63,25 @@ export function ActivityLedgerPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          {roleOptions && roleOptions.length > 0 && (
+            <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 sm:w-auto">
+              {roleOptions.map((roleOpt) => (
+                <button
+                  key={roleOpt}
+                  type="button"
+                  onClick={() => setRoleFilter(roleOpt)}
+                  className={
+                    'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ' +
+                    (roleFilter === roleOpt
+                      ? 'bg-primary text-white shadow-xs'
+                      : 'text-text hover:bg-bg')
+                  }
+                >
+                  {roleOpt === 'all' ? 'All roles' : roleOpt}
+                </button>
+              ))}
+            </div>
+          )}
           <label className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">
             <span className="text-muted">Date</span>
             <input

@@ -59,12 +59,12 @@ import './SuperadminRevamp.css'
 type View = 'Courses' | 'Overview' | 'My projects' | 'Activity' | 'Reports' | 'My profile'
 
 const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Courses', label: 'Course Catalog', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
-  { name: 'Overview', label: 'Workspace Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'My projects', label: 'Active Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
-  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
-  { name: 'Reports', label: 'Work Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
-  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
+  { name: 'Courses', label: 'Courses', shortLabel: 'Courses', group: 'Workspace', icon: GraduationCap },
+  { name: 'Overview', label: 'Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { name: 'My projects', label: 'Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
+  { name: 'Activity', label: 'Activity Log', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
+  { name: 'Reports', label: 'Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
+  { name: 'My profile', label: 'Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
 const primaryMobileTabs: View[] = ['Courses', 'Overview', 'My projects', 'Activity']
@@ -691,7 +691,7 @@ function CoursesView({
                       </div>
                       <CommandStatusPill value={statusLabel(request.status)} />
                     </div>
-                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/60 pt-3 text-[10px] font-semibold">
+                    <div className="mt-3 grid grid-cols-1 gap-1.5 border-t border-white/60 pt-3 text-[10px] font-semibold sm:grid-cols-3 sm:gap-2">
                       <div className="flex items-center gap-1.5 text-[#1d4ed8]">
                         <span className="size-2 rounded-full bg-[#3b82f6]" />
                         1. Submitted
@@ -1098,8 +1098,8 @@ function ActivityFeed({ activity }: { activity: ActivityItem[] }) {
   return (
     <ActivityLedgerPanel
       activity={activity}
-      title="My Recent Work"
-      subtitle="Your recorded task activity"
+      title="Activity Log"
+      subtitle="Your own login and task activity trail"
       emptyText="No activity yet."
     />
   )
@@ -1257,9 +1257,11 @@ function TaskDialog({
             className="sr-input w-full rounded-xl border border-border p-3 text-xs"
           />
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <label className="sr-btn-glass inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-text">
-              <Paperclip className="size-3.5 text-primary" />
-              {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
+            <label className="sr-btn-glass inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-text">
+              <Paperclip className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate">
+                {stagedFile ? stagedFile.name : 'Attach file (PDF, Image, CSV, DOCX, XLSX)'}
+              </span>
               <input
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.doc,.docx,.xls,.xlsx"

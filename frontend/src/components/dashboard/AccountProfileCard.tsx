@@ -437,7 +437,7 @@ export function AccountProfileCard({
               </button>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
               <button
                 type="button"
                 onClick={() => setCropSource(null)}

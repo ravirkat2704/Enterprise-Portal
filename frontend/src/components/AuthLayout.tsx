@@ -333,7 +333,7 @@ export default function AuthLayout({ title, description, children, footer }: Aut
           </motion.div>
         </main>
 
-        <footer className="relative z-10 mx-auto flex w-full max-w-md items-center justify-between text-[11px] text-[#64748b] lg:max-w-[430px]">
+        <footer className="relative z-10 mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748b] lg:max-w-[430px]">
           <span>Protected by CSRF &amp; JWT sessions</span>
           <span className="font-mono-meta">v2.0</span>
         </footer>

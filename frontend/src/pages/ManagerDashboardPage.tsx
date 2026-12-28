@@ -81,13 +81,13 @@ type DirectReport = {
 }
 
 const menu: { name: View; label: string; shortLabel: string; group: string; icon: typeof LayoutDashboard }[] = [
-  { name: 'Overview', label: 'Team Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
-  { name: 'Projects', label: 'Assigned Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
-  { name: 'Tasks', label: 'Execution Board', shortLabel: 'Board', group: 'Workspace', icon: ClipboardList },
+  { name: 'Overview', label: 'Overview', shortLabel: 'Overview', group: 'Workspace', icon: LayoutDashboard },
+  { name: 'Projects', label: 'Projects', shortLabel: 'Projects', group: 'Workspace', icon: BriefcaseBusiness },
+  { name: 'Tasks', label: 'Tasks', shortLabel: 'Tasks', group: 'Workspace', icon: ClipboardList },
   { name: 'Course requests', label: 'Course Requests', shortLabel: 'Courses', group: 'Operations', icon: GraduationCap },
-  { name: 'Reports', label: 'Performance Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
-  { name: 'Activity', label: 'Activity Ledger', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
-  { name: 'My profile', label: 'Account Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
+  { name: 'Reports', label: 'Reports', shortLabel: 'Reports', group: 'Insights & Profile', icon: FileBarChart2 },
+  { name: 'Activity', label: 'Activity Log', shortLabel: 'Activity', group: 'Insights & Profile', icon: Activity },
+  { name: 'My profile', label: 'Profile', shortLabel: 'Profile', group: 'Insights & Profile', icon: UserRound },
 ]
 
 const primaryMobileTabs: View[] = ['Overview', 'Projects', 'Tasks', 'Course requests']
@@ -1340,9 +1340,10 @@ function ActivityFeed({ activity }: { activity: ActivityItem[] }) {
   return (
     <ActivityLedgerPanel
       activity={activity}
-      title="Team Activity"
-      subtitle="Recent activity in your organization"
+      title="Activity Log"
+      subtitle="Recent manager and employee activity in your workspace"
       emptyText="No activity yet."
+      roleOptions={['all', 'manager', 'employee']}
     />
   )
 }

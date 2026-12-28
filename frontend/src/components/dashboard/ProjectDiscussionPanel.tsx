@@ -401,7 +401,7 @@ export function ProjectDiscussionPanel({
               maxLength={4000}
               rows={2}
               placeholder="Write a message to the project team…"
-              className="max-h-28 min-h-[42px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[13px] text-[#0f172a] outline-none placeholder:text-muted"
+              className="max-h-28 min-h-[42px] min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-[13px] text-[#0f172a] outline-none placeholder:text-muted"
             />
             <button
               type="submit"
