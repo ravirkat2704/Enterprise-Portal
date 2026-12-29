@@ -7,3 +7,9 @@ storage/
 coverage/
 .DS_Store
 Thumbs.db
+*.docx
+~$*
+SECURITY_AUDIT_REPORT.md
+admin-memberships.json
+manager-memberships.json
+seed-users.json
