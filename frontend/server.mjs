@@ -91,17 +91,30 @@ server.on('upgrade', (req, socket, head) => {
     : net.connect(portNum, targetUrl.hostname)
 
   if (targetUrl.protocol === 'https:') {
-    upstream.on('upgrade', (proxyRes, proxySocket, proxyHead) => {
-      const statusLine = `HTTP/1.1 ${proxyRes.statusCode} ${proxyRes.statusMessage}\r\n`
+    const writeUpgradeResponse = (proxyRes) => {
+      if (socket.destroyed) return
+      const statusLine = `HTTP/1.1 ${proxyRes.statusCode || 502} ${proxyRes.statusMessage || 'Bad Gateway'}\r\n`
       const headerLines = Object.entries(proxyRes.headers)
+        .filter(([, v]) => v !== undefined)
         .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
         .join('\r\n')
       socket.write(`${statusLine}${headerLines}\r\n\r\n`)
-      if (proxyHead.length) socket.write(proxyHead)
+    }
+    upstream.on('upgrade', (proxyRes, proxySocket, proxyHead) => {
+      writeUpgradeResponse(proxyRes)
+      if (proxyHead.length && !socket.destroyed) socket.write(proxyHead)
       proxySocket.pipe(socket)
       socket.pipe(proxySocket)
+      proxySocket.on('error', () => socket.destroy())
+      socket.on('error', () => proxySocket.destroy())
+    })
+    upstream.on('response', (proxyRes) => {
+      writeUpgradeResponse(proxyRes)
+      proxyRes.pipe(socket)
+      proxyRes.on('error', () => socket.destroy())
     })
     upstream.on('error', () => socket.destroy())
+    socket.on('error', () => upstream.destroy())
     upstream.end()
   } else {
     upstream.on('connect', () => {
