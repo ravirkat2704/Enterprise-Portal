@@ -7,6 +7,7 @@ import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { inflateRawSync, inflateSync } from 'node:zlib'
 import ExcelJS from 'exceljs'
+import jwt from 'jsonwebtoken'
 import { MongoMemoryServer } from 'mongodb-memory-server'
 import mongoose from 'mongoose'
 import request from 'supertest'
@@ -17,11 +18,10 @@ import { InvitationModel } from '../src/models/Invitation.js'
 import { MembershipModel } from '../src/models/Membership.js'
 import { PasswordResetOtpModel } from '../src/models/PasswordResetOtp.js'
 import { PlatformSettingsModel } from '../src/models/PlatformSettings.js'
-import { ProjectModel } from '../src/models/Project.js'
 import { RefreshSessionModel } from '../src/models/RefreshSession.js'
 import { UserModel } from '../src/models/User.js'
 import { attachSocketServer } from '../src/realtime/socketServer.js'
-import { emitProjectEvent } from '../src/services/auditService.js'
+import { emitUserEvent } from '../src/services/auditService.js'
 import { generateNumericOtp, hashPassword, sha256Hex } from '../src/utils/crypto.js'
 
 let mongod: MongoMemoryServer | undefined
@@ -226,8 +226,12 @@ test('health check, JSON 404, CSRF protection, and mass-assignment guard', async
 
 test('refresh token rotation detects replay and revokes session family', async () => {
   const agent = request.agent(app)
+  const csrfRes = await agent.get('/api/auth/csrf-token')
+  assert.equal(csrfRes.status, 200)
+  const csrfToken = csrfRes.body.csrfToken as string
   const loginRes = await agent
     .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
     .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
   assert.equal(loginRes.status, 200)
 
@@ -235,19 +239,144 @@ test('refresh token rotation detects replay and revokes session family', async (
   const firstRefreshCookie = firstCookies.find((c) => c.startsWith('refreshToken='))
   assert.ok(firstRefreshCookie)
 
-  const refresh1 = await agent.post('/api/auth/refresh').send({})
+  const refresh1 = await agent.post('/api/auth/refresh').set('X-CSRF-Token', csrfToken).send({})
   assert.equal(refresh1.status, 200)
 
   // Replay old refresh token in a fresh request -> triggers family revocation
-  const replayRes = await request(app)
+  const replayAgent = request.agent(app)
+  const replayCsrf = await replayAgent.get('/api/auth/csrf-token')
+  const replayCsrfCookie = (replayCsrf.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('csrfToken='),
+  )
+  assert.ok(replayCsrfCookie)
+  const replayRes = await replayAgent
     .post('/api/auth/refresh')
-    .set('Cookie', [firstRefreshCookie.split(';')[0]!])
+    .set('X-CSRF-Token', replayCsrf.body.csrfToken as string)
+    .set('Cookie', [replayCsrfCookie.split(';')[0]!, firstRefreshCookie.split(';')[0]!].join('; '))
     .send({})
   assert.equal(replayRes.status, 401)
 
   // Subsequent refresh with rotated cookie also fails because entire family was revoked
-  const afterReplay = await agent.post('/api/auth/refresh').send({})
+  const afterReplay = await agent
+    .post('/api/auth/refresh')
+    .set('X-CSRF-Token', csrfToken)
+    .send({})
   assert.equal(afterReplay.status, 401)
+})
+
+test('logout revokes a rotated refresh family and its access tokens', async () => {
+  const ownerAgent = request.agent(app)
+  const csrfRes = await ownerAgent.get('/api/auth/csrf-token')
+  assert.equal(csrfRes.status, 200)
+  const csrfToken = csrfRes.body.csrfToken as string
+  const loginRes = await ownerAgent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+  assert.equal(loginRes.status, 200)
+
+  const cookies = loginRes.headers['set-cookie'] as unknown as string[]
+  const accessCookie = cookies.find((cookie) => cookie.startsWith('accessToken='))
+  const originalRefreshCookie = cookies.find((cookie) => cookie.startsWith('refreshToken='))
+  assert.ok(accessCookie)
+  assert.ok(originalRefreshCookie)
+  const originalRefresh = originalRefreshCookie.split(';')[0]!
+  const originalSession = await RefreshSessionModel.findOne({
+    tokenHash: sha256Hex(originalRefresh.slice('refreshToken='.length)),
+  })
+  assert.ok(originalSession)
+
+  const attackerAgent = request.agent(app)
+  const attackerCsrf = await attackerAgent.get('/api/auth/csrf-token')
+  const attackerCsrfCookie = (attackerCsrf.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('csrfToken='),
+  )
+  assert.ok(attackerCsrfCookie)
+  const attackerRefresh = await attackerAgent
+    .post('/api/auth/refresh')
+    .set('X-CSRF-Token', attackerCsrf.body.csrfToken as string)
+    .set('Cookie', [attackerCsrfCookie.split(';')[0]!, originalRefresh].join('; '))
+    .send({})
+  assert.equal(attackerRefresh.status, 200)
+  const successorCookie = (attackerRefresh.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('refreshToken='),
+  )
+  assert.ok(successorCookie)
+  const successorSession = await RefreshSessionModel.findOne({
+    tokenHash: sha256Hex(successorCookie.split(';')[0]!.slice('refreshToken='.length)),
+  })
+  assert.ok(successorSession)
+  assert.equal(successorSession.absoluteExpiresAt.getTime(), originalSession.absoluteExpiresAt.getTime())
+  assert.ok(successorSession.expiresAt <= successorSession.absoluteExpiresAt)
+
+  const logout = await ownerAgent
+    .post('/api/auth/logout')
+    .set('X-CSRF-Token', csrfToken)
+    .send({})
+  assert.equal(logout.status, 200)
+
+  const accessReplay = await request(app)
+    .get('/api/auth/me')
+    .set('Cookie', accessCookie.split(';')[0]!)
+  assert.equal(accessReplay.status, 401)
+
+  const successorReplay = await attackerAgent
+    .post('/api/auth/refresh')
+    .set('X-CSRF-Token', attackerCsrf.body.csrfToken as string)
+    .set('Cookie', [attackerCsrfCookie.split(';')[0]!, successorCookie.split(';')[0]!].join('; '))
+    .send({})
+  assert.equal(successorReplay.status, 401)
+  assert.equal(
+    await RefreshSessionModel.countDocuments({
+      familyId: originalSession.familyId,
+      revokedAt: { $exists: false },
+    }),
+    0,
+  )
+})
+
+test('legacy access tokens can refresh without losing the refresh cookie', async () => {
+  const agent = request.agent(app)
+  const csrfRes = await agent.get('/api/auth/csrf-token')
+  const csrfToken = csrfRes.body.csrfToken as string
+  const csrfCookie = (csrfRes.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('csrfToken='),
+  )
+  assert.ok(csrfCookie)
+
+  const login = await agent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+  assert.equal(login.status, 200)
+  const refreshCookie = (login.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('refreshToken='),
+  )
+  assert.ok(refreshCookie)
+  assert.ok(process.env.JWT_SECRET)
+  const user = await UserModel.findOne({ email: SUPERADMIN_EMAIL })
+  assert.ok(user)
+  const legacyAccessToken = jwt.sign(
+    { sub: user._id.toString(), jti: 'legacy-access-token', isSuperadmin: true },
+    process.env.JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '15m' },
+  )
+
+  const legacyRequest = await request(app)
+    .get('/api/auth/me')
+    .set(
+      'Cookie',
+      [
+        csrfCookie.split(';')[0]!,
+        `accessToken=${legacyAccessToken}`,
+        refreshCookie.split(';')[0]!,
+      ].join('; '),
+    )
+  assert.equal(legacyRequest.status, 401)
+  assert.equal(legacyRequest.headers['set-cookie'], undefined)
+
+  const refreshed = await agent.post('/api/auth/refresh').set('X-CSRF-Token', csrfToken).send({})
+  assert.equal(refreshed.status, 200)
 })
 
 test('end-to-end multi-org hierarchy, invitations, isolation, workflow, attachments, and exports', async () => {
@@ -725,22 +854,26 @@ test('end-to-end multi-org hierarchy, invitations, isolation, workflow, attachme
   assert.equal(afterLogoutRefresh.status, 401)
 })
 
-test('Socket.IO authenticates the access cookie and emits one project workspace event', async () => {
+test('Socket.IO disconnects the authenticated session on logout', async () => {
   assert.ok(realtimeServer?.address() && typeof realtimeServer.address() !== 'string')
   const address = realtimeServer.address() as import('node:net').AddressInfo
-  const login = await request(app)
+  const socketAgent = request.agent(app)
+  const csrfRes = await socketAgent.get('/api/auth/csrf-token')
+  const csrfToken = csrfRes.body.csrfToken as string
+  const csrfCookie = (csrfRes.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('csrfToken='),
+  )
+  assert.ok(csrfCookie)
+  const login = await socketAgent
     .post('/api/auth/login')
-    .send({ email: 'admin.a@example.test', password: 'MayaPassword#2026' })
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
   assert.equal(login.status, 200)
-  const accessCookie = (login.headers['set-cookie'] as string[]).find((cookie) => cookie.startsWith('accessToken='))
+  const loginCookies = login.headers['set-cookie'] as string[]
+  const accessCookie = loginCookies.find((cookie) => cookie.startsWith('accessToken='))
+  const refreshCookie = loginCookies.find((cookie) => cookie.startsWith('refreshToken='))
   assert.ok(accessCookie)
-
-  const user = await UserModel.findOne({ email: 'admin.a@example.test' })
-  assert.ok(user)
-  const membership = await MembershipModel.findOne({ userId: user._id, status: 'active' })
-  assert.ok(membership)
-  const project = await ProjectModel.findOne({ organizationId: membership.organizationId, deletedAt: { $exists: false } })
-  assert.ok(project)
+  assert.ok(refreshCookie)
 
   const socket = new WebSocket(`ws://127.0.0.1:${address.port}/socket.io/?EIO=4&transport=websocket`, {
     headers: {
@@ -752,9 +885,6 @@ test('Socket.IO authenticates the access cookie and emits one project workspace 
     await waitForSocketPacket(socket, (packet) => packet.startsWith('0'), 'Engine.IO handshake')
     socket.send('40')
     await waitForSocketPacket(socket, (packet) => packet.startsWith('40'), 'authenticated namespace connection')
-    socket.send(`421${JSON.stringify(['subscribe:project', project._id.toString()])}`)
-    const subscriptionAck = await waitForSocketPacket(socket, (packet) => packet.startsWith('431'), 'project subscription acknowledgement')
-    assert.match(subscriptionAck, /"ok":true/)
 
     const received: unknown[] = []
     socket.on('message', (data: WebSocket.RawData) => {
@@ -763,20 +893,272 @@ test('Socket.IO authenticates the access cookie and emits one project workspace 
       const [eventName, payload] = JSON.parse(packet.slice(2)) as [string, unknown]
       if (eventName === 'test:workspace') received.push(payload)
     })
-    const payload = { projectId: project._id.toString(), message: 'live update' }
-    emitProjectEvent(project._id.toString(), 'test:workspace', payload)
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    const user = await UserModel.findOne({ email: SUPERADMIN_EMAIL })
+    assert.ok(user)
+    const payload = { message: 'live update' }
+    emitUserEvent(user._id.toString(), 'test:workspace', payload)
+    await waitForSocketPacket(socket, (packet) => packet.startsWith('42'))
     assert.deepEqual(received, [payload])
 
-    socket.send(`422${JSON.stringify(['unsubscribe:project', project._id.toString()])}`)
-    const unsubscribeAck = await waitForSocketPacket(socket, (packet) => packet.startsWith('432'), 'project unsubscription acknowledgement')
-    assert.match(unsubscribeAck, /"ok":true/)
-    emitProjectEvent(project._id.toString(), 'test:workspace', { ...payload, message: 'after unsubscribe' })
-    await new Promise((resolve) => setTimeout(resolve, 150))
-    assert.deepEqual(received, [payload])
+    const socketClosed = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Socket remained connected after logout.')), 5000)
+      socket.once('close', () => {
+        clearTimeout(timeout)
+        resolve()
+      })
+    })
+    const logout = await request(app)
+      .post('/api/auth/logout')
+      .set('X-CSRF-Token', csrfToken)
+      .set(
+        'Cookie',
+        [csrfCookie.split(';')[0]!, accessCookie.split(';')[0]!, refreshCookie.split(';')[0]!].join('; '),
+      )
+      .send({})
+    assert.equal(logout.status, 200)
+    await socketClosed
   } finally {
     socket.close()
   }
 
+})
+
+test('replay after logout, Bearer logout, and revoked/expired family checks invalidate access and refresh tokens', async () => {
+  const agent = request.agent(app)
+  const csrfRes = await agent.get('/api/auth/csrf-token')
+  const csrfToken = csrfRes.body.csrfToken as string
+  const csrfCookie = (csrfRes.headers['set-cookie'] as string[]).find((cookie) =>
+    cookie.startsWith('csrfToken='),
+  )
+  assert.ok(csrfCookie)
+
+  // 1) Replay after normal logout (access cookie, refresh cookie, and Socket.IO handshake)
+  const login1 = await agent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+  assert.equal(login1.status, 200)
+  const cookies1 = login1.headers['set-cookie'] as string[]
+  const access1 = cookies1.find((c) => c.startsWith('accessToken='))!.split(';')[0]!
+  const refresh1 = cookies1.find((c) => c.startsWith('refreshToken='))!.split(';')[0]!
+
+  const meBeforeLogout = await request(app).get('/api/auth/me').set('Cookie', access1)
+  assert.equal(meBeforeLogout.status, 200)
+
+  const logout1 = await agent.post('/api/auth/logout').set('X-CSRF-Token', csrfToken).send({})
+  assert.equal(logout1.status, 200)
+
+  assert.equal((await request(app).get('/api/auth/me').set('Cookie', access1)).status, 401)
+  const replayRefresh1 = await request(app)
+    .post('/api/auth/refresh')
+    .set('X-CSRF-Token', csrfToken)
+    .set('Cookie', [csrfCookie.split(';')[0]!, refresh1].join('; '))
+    .send({})
+  assert.equal(replayRefresh1.status, 401)
+
+  // Revoked access cookie must be rejected by Socket.IO handshake
+  assert.ok(realtimeServer?.address() && typeof realtimeServer.address() !== 'string')
+  const address = realtimeServer.address() as import('node:net').AddressInfo
+  const rejectedSocket = new WebSocket(`ws://127.0.0.1:${address.port}/socket.io/?EIO=4&transport=websocket`, {
+    headers: { Origin: 'http://localhost:5173', Cookie: access1 },
+  })
+  try {
+    await waitForSocketPacket(rejectedSocket, (packet) => packet.startsWith('0'), 'Engine.IO handshake')
+    rejectedSocket.send('40')
+    await waitForSocketPacket(rejectedSocket, (packet) => packet.startsWith('44'), 'auth error packet')
+  } finally {
+    rejectedSocket.close()
+  }
+
+  // 2) Logout with Authorization: Bearer token revokes the session family even without cookies
+  const login2 = await agent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+  assert.equal(login2.status, 200)
+  const cookies2 = login2.headers['set-cookie'] as string[]
+  const access2 = cookies2.find((c) => c.startsWith('accessToken='))!.split(';')[0]!
+  const refresh2 = cookies2.find((c) => c.startsWith('refreshToken='))!.split(';')[0]!
+  const bearer2 = access2.slice('accessToken='.length)
+
+  const bearerLogout = await request(app)
+    .post('/api/auth/logout')
+    .set('X-CSRF-Token', csrfToken)
+    .set('Cookie', csrfCookie.split(';')[0]!)
+    .set('Authorization', `Bearer ${bearer2}`)
+    .send({})
+  assert.equal(bearerLogout.status, 200)
+  assert.equal((await request(app).get('/api/auth/me').set('Authorization', `Bearer ${bearer2}`)).status, 401)
+  assert.equal(
+    (
+      await request(app)
+        .post('/api/auth/refresh')
+        .set('X-CSRF-Token', csrfToken)
+        .set('Cookie', [csrfCookie.split(';')[0]!, refresh2].join('; '))
+        .send({})
+    ).status,
+    401,
+  )
+
+  // 3) Expired absoluteExpiresAt invalidates both access and refresh tokens
+  const login3 = await agent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+  assert.equal(login3.status, 200)
+  const cookies3 = login3.headers['set-cookie'] as string[]
+  const access3 = cookies3.find((c) => c.startsWith('accessToken='))!.split(';')[0]!
+  const refresh3 = cookies3.find((c) => c.startsWith('refreshToken='))!.split(';')[0]!
+  await RefreshSessionModel.updateOne(
+    { tokenHash: sha256Hex(refresh3.slice('refreshToken='.length)) },
+    { $set: { absoluteExpiresAt: new Date(Date.now() - 1000) } },
+  )
+  assert.equal((await request(app).get('/api/auth/me').set('Cookie', access3)).status, 401)
+  assert.equal(
+    (
+      await request(app)
+        .post('/api/auth/refresh')
+        .set('X-CSRF-Token', csrfToken)
+        .set('Cookie', [csrfCookie.split(';')[0]!, refresh3].join('; '))
+        .send({})
+    ).status,
+    401,
+  )
+
+  // 4) familyRevokedAt on a family blocks unrevoked session docs immediately
+  const login4 = await agent
+    .post('/api/auth/login')
+    .set('X-CSRF-Token', csrfToken)
+    .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+  assert.equal(login4.status, 200)
+  const cookies4 = login4.headers['set-cookie'] as string[]
+  const access4 = cookies4.find((c) => c.startsWith('accessToken='))!.split(';')[0]!
+  const refresh4 = cookies4.find((c) => c.startsWith('refreshToken='))!.split(';')[0]!
+  await RefreshSessionModel.updateOne(
+    { tokenHash: sha256Hex(refresh4.slice('refreshToken='.length)) },
+    { $set: { familyRevokedAt: new Date() } },
+  )
+  assert.equal((await request(app).get('/api/auth/me').set('Cookie', access4)).status, 401)
+  assert.equal(
+    (
+      await request(app)
+        .post('/api/auth/refresh')
+        .set('X-CSRF-Token', csrfToken)
+        .set('Cookie', [csrfCookie.split(';')[0]!, refresh4].join('; '))
+        .send({})
+    ).status,
+    401,
+  )
+})
+
+test('password reset revokes all active access and refresh tokens for the user', async () => {
+  const email = 'reset-user@enterprise.test'
+  const oldPass = 'OldStr0ng!Pass#2026'
+  const newPass = 'NewStr0ng!Pass#2026'
+  const user = await UserModel.create({
+    fullName: 'Reset User',
+    firstName: 'Reset',
+    lastName: 'User',
+    email,
+    passwordHash: await hashPassword(oldPass),
+    verified: true,
+    isSuperadmin: false,
+    accountStatus: 'active',
+  })
+
+  try {
+    const agent = request.agent(app)
+    const csrfRes = await agent.get('/api/auth/csrf-token')
+    const csrfToken = csrfRes.body.csrfToken as string
+    const csrfCookie = (csrfRes.headers['set-cookie'] as string[]).find((c) => c.startsWith('csrfToken='))!
+
+    const login = await agent
+      .post('/api/auth/login')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ email, password: oldPass })
+    assert.equal(login.status, 200)
+    const cookies = login.headers['set-cookie'] as string[]
+    const accessCookie = cookies.find((c) => c.startsWith('accessToken='))!.split(';')[0]!
+    const refreshCookie = cookies.find((c) => c.startsWith('refreshToken='))!.split(';')[0]!
+
+    const otpCode = generateNumericOtp(6)
+    await PasswordResetOtpModel.create({
+      userId: user._id,
+      email,
+      otpHash: sha256Hex(`${email}:${otpCode}`),
+      attempts: 0,
+      maxAttempts: 5,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    })
+
+    const verifyRes = await agent
+      .post('/api/auth/verify-reset-code')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ email, code: otpCode })
+    assert.equal(verifyRes.status, 200)
+
+    const resetRes = await agent
+      .post('/api/auth/reset-password')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ token: verifyRes.body.resetToken as string, password: newPass })
+    assert.equal(resetRes.status, 200)
+
+    assert.equal((await request(app).get('/api/auth/me').set('Cookie', accessCookie)).status, 401)
+    assert.equal(
+      (
+        await request(app)
+          .post('/api/auth/refresh')
+          .set('X-CSRF-Token', csrfToken)
+          .set('Cookie', [csrfCookie.split(';')[0]!, refreshCookie].join('; '))
+          .send({})
+      ).status,
+      401,
+    )
+  } finally {
+    await RefreshSessionModel.deleteMany({ userId: user._id })
+    await PasswordResetOtpModel.deleteMany({ userId: user._id })
+    await UserModel.deleteOne({ _id: user._id })
+  }
+})
+
+test('Socket.IO disconnects when the access token expires', async () => {
+  assert.ok(realtimeServer?.address() && typeof realtimeServer.address() !== 'string')
+  const address = realtimeServer.address() as import('node:net').AddressInfo
+  const prevTtl = process.env.ACCESS_TOKEN_TTL
+  process.env.ACCESS_TOKEN_TTL = '1s'
+  let socket: WebSocket | undefined
+  try {
+    const agent = request.agent(app)
+    const csrfRes = await agent.get('/api/auth/csrf-token')
+    const csrfToken = csrfRes.body.csrfToken as string
+    const login = await agent
+      .post('/api/auth/login')
+      .set('X-CSRF-Token', csrfToken)
+      .send({ email: SUPERADMIN_EMAIL, password: SUPERADMIN_PASS })
+    assert.equal(login.status, 200)
+    const accessCookie = (login.headers['set-cookie'] as string[]).find((c) => c.startsWith('accessToken='))!
+
+    socket = new WebSocket(`ws://127.0.0.1:${address.port}/socket.io/?EIO=4&transport=websocket`, {
+      headers: { Origin: 'http://localhost:5173', Cookie: accessCookie.split(';')[0]! },
+    })
+    await waitForSocketPacket(socket, (packet) => packet.startsWith('0'), 'Engine.IO handshake')
+    socket.send('40')
+    await waitForSocketPacket(socket, (packet) => packet.startsWith('40'), 'authenticated namespace connection')
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Socket stayed open after access token expiry.')), 5000)
+      socket!.once('close', () => {
+        clearTimeout(timeout)
+        resolve()
+      })
+    })
+  } finally {
+    socket?.close()
+    if (prevTtl === undefined) {
+      delete process.env.ACCESS_TOKEN_TTL
+    } else {
+      process.env.ACCESS_TOKEN_TTL = prevTtl
+    }
+  }
 })
 

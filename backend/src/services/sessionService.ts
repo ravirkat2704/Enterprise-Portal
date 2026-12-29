@@ -5,6 +5,7 @@ import { getAccessSecret, getEnv } from '../config/env.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
 import { AppError } from '../utils/errors.js'
+import { disconnectSessionFamilySockets, disconnectUserSockets } from './auditService.js'
 
 export interface SessionMetadata {
   ipAddress?: string
@@ -17,13 +18,14 @@ export interface IssuedSession {
   refreshExpiresAt: Date
 }
 
-export function signAccessToken(userId: string, isSuperadmin: boolean): string {
+export function signAccessToken(userId: string, isSuperadmin: boolean, familyId: string): string {
   const env = getEnv()
   return jwt.sign(
     {
       sub: userId,
       jti: generateOpaqueToken(12),
       isSuperadmin,
+      sid: familyId,
     },
     getAccessSecret(),
     {
@@ -81,21 +83,50 @@ export async function createRefreshSession(
   const env = getEnv()
   const rawRefresh = generateOpaqueToken(48)
   const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const absoluteExpiresAt = refreshExpiresAt
 
   await RefreshSessionModel.create({
     userId,
     tokenHash: sha256Hex(rawRefresh),
     familyId,
     expiresAt: refreshExpiresAt,
+    absoluteExpiresAt,
     ipAddress: meta.ipAddress,
     userAgent: meta.userAgent?.slice(0, 255),
   })
 
   return {
-    accessToken: signAccessToken(userId.toString(), isSuperadmin),
+    accessToken: signAccessToken(userId.toString(), isSuperadmin, familyId),
     refreshToken: rawRefresh,
     refreshExpiresAt,
   }
+}
+
+export async function isSessionFamilyActive(
+  userId: string | mongoose.Types.ObjectId,
+  familyId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const legacyCutoff = new Date(now.getTime() - getEnv().REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const [activeSession, familyRevoked] = await Promise.all([
+    RefreshSessionModel.exists({
+      userId,
+      familyId,
+      revokedAt: { $exists: false },
+      familyRevokedAt: { $exists: false },
+      expiresAt: { $gt: now },
+      $or: [
+        { absoluteExpiresAt: { $gt: now } },
+        { absoluteExpiresAt: { $exists: false }, createdAt: { $gt: legacyCutoff } },
+      ],
+    }),
+    RefreshSessionModel.exists({
+      userId,
+      familyId,
+      familyRevokedAt: { $exists: true },
+    }),
+  ])
+  return Boolean(activeSession) && !familyRevoked
 }
 
 export async function rotateRefreshSession(
@@ -110,15 +141,24 @@ export async function rotateRefreshSession(
     throw new AppError(401, 'Your session has expired. Please sign in again.', 'INVALID_REFRESH_TOKEN')
   }
 
+  const familyRevoked = await RefreshSessionModel.exists({
+    familyId: existing.familyId,
+    familyRevokedAt: { $exists: true },
+  })
+  if (familyRevoked) {
+    throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'SESSION_REVOKED')
+  }
+
   if (existing.revokedAt) {
-    await RefreshSessionModel.updateMany(
-      { familyId: existing.familyId, revokedAt: { $exists: false } },
-      { $set: { revokedAt: new Date(), revokedReason: 'refresh_reuse_detected' } },
-    )
+    await revokeRefreshFamily(existing.familyId, 'refresh_reuse_detected')
     throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'TOKEN_REUSE')
   }
 
-  if (existing.expiresAt <= new Date()) {
+  const now = new Date()
+  const absoluteExpiresAt =
+    existing.absoluteExpiresAt ??
+    new Date(existing.createdAt.getTime() + getEnv().REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  if (existing.expiresAt <= now || absoluteExpiresAt <= now) {
     await RefreshSessionModel.updateOne(
       { _id: existing._id },
       { $set: { revokedAt: new Date(), revokedReason: 'expired' } },
@@ -130,10 +170,12 @@ export async function rotateRefreshSession(
   const nextRawRefresh = generateOpaqueToken(48)
   const nextHash = sha256Hex(nextRawRefresh)
   const env = getEnv()
-  const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const refreshExpiresAt = new Date(
+    Math.min(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000, absoluteExpiresAt.getTime()),
+  )
 
   const rotated = await RefreshSessionModel.findOneAndUpdate(
-    { _id: existing._id, revokedAt: { $exists: false } },
+    { _id: existing._id, revokedAt: { $exists: false }, familyRevokedAt: { $exists: false } },
     {
       $set: {
         revokedAt: new Date(),
@@ -145,6 +187,7 @@ export async function rotateRefreshSession(
   )
 
   if (!rotated) {
+    await revokeRefreshFamily(existing.familyId, 'refresh_reuse_detected')
     throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'SESSION_CONFLICT')
   }
 
@@ -153,35 +196,69 @@ export async function rotateRefreshSession(
     tokenHash: nextHash,
     familyId: existing.familyId,
     expiresAt: refreshExpiresAt,
+    absoluteExpiresAt,
     ipAddress: meta.ipAddress,
     userAgent: meta.userAgent?.slice(0, 255),
   })
 
+  const familyRevokedDuringRotation = await RefreshSessionModel.exists({
+    familyId: existing.familyId,
+    familyRevokedAt: { $exists: true },
+  })
+  if (familyRevokedDuringRotation) {
+    await revokeRefreshFamily(existing.familyId, 'family_revoked')
+    throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'SESSION_REVOKED')
+  }
+
   return {
     userId: existing.userId,
     session: {
-      accessToken: signAccessToken(existing.userId.toString(), isSuperadmin),
+      accessToken: signAccessToken(existing.userId.toString(), isSuperadmin, existing.familyId),
       refreshToken: nextRawRefresh,
       refreshExpiresAt,
     },
   }
 }
 
-export async function revokeRefreshToken(rawRefreshToken: string, reason = 'logout'): Promise<void> {
-  if (!rawRefreshToken) return
-  await RefreshSessionModel.updateOne(
-    { tokenHash: sha256Hex(rawRefreshToken), revokedAt: { $exists: false } },
-    { $set: { revokedAt: new Date(), revokedReason: reason } },
+export async function revokeRefreshFamily(familyId: string, reason = 'logout'): Promise<void> {
+  const now = new Date()
+  await RefreshSessionModel.updateMany(
+    { familyId },
+    { $set: { familyRevokedAt: now } },
   )
+  await RefreshSessionModel.updateMany(
+    { familyId, revokedAt: { $exists: false } },
+    { $set: { revokedAt: now, revokedReason: reason } },
+  )
+  disconnectSessionFamilySockets(familyId)
+}
+
+export async function revokeRefreshToken(
+  rawRefreshToken: string,
+  reason = 'logout',
+): Promise<string | undefined> {
+  if (!rawRefreshToken) return undefined
+  const session = await RefreshSessionModel.findOne({ tokenHash: sha256Hex(rawRefreshToken) })
+    .select('familyId')
+    .lean()
+  if (!session) return undefined
+  await revokeRefreshFamily(session.familyId, reason)
+  return session.familyId
 }
 
 export async function revokeAllUserSessions(
   userId: string | mongoose.Types.ObjectId,
   reason: string,
 ): Promise<void> {
+  const now = new Date()
+  await RefreshSessionModel.updateMany(
+    { userId },
+    { $set: { familyRevokedAt: now } },
+  )
   await RefreshSessionModel.updateMany(
     { userId, revokedAt: { $exists: false } },
-    { $set: { revokedAt: new Date(), revokedReason: reason } },
+    { $set: { revokedAt: now, revokedReason: reason } },
   )
+  disconnectUserSockets(userId.toString())
 }
 

@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient'
+import { authService } from './authService'
 
 export type PaginationMeta = {
   page: number
@@ -278,5 +279,5 @@ export const superadminService = {
       method: 'POST',
       body: input,
     }),
-  logout: () => apiRequest<{ message?: string }>('/auth/logout', { method: 'POST', body: {} }),
+  logout: () => authService.logout(),
 }

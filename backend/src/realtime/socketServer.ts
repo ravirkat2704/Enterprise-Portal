@@ -10,6 +10,7 @@ import { ProjectModel } from '../models/Project.js'
 import { ProjectMemberModel } from '../models/ProjectMember.js'
 import { TaskModel } from '../models/Task.js'
 import { setRealtimeServer } from '../services/auditService.js'
+import { isSessionFamilyActive } from '../services/sessionService.js'
 
 let redisPublisher: RedisClientType | undefined
 let redisSubscriber: RedisClientType | undefined
@@ -94,11 +95,48 @@ export function attachSocketServer(httpServer: HttpServer): SocketIOServer {
 
   io.on('connection', (socket) => {
     const auth = socket.data.auth
-    // Always derive baseline rooms strictly from verified server auth context
-    void socket.join(`user:${auth.userId}`)
-    if (auth.organizationId) {
-      void socket.join(`org:${auth.organizationId}`)
+    const sessionFamilyId = auth.sessionFamilyId
+    const accessTokenExpiresAt = auth.accessTokenExpiresAt
+    if (!sessionFamilyId || !accessTokenExpiresAt) {
+      socket.disconnect(true)
+      return
     }
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined
+    const disconnectAtTokenExpiry = (): void => {
+      const remaining = accessTokenExpiresAt.getTime() - Date.now()
+      if (remaining <= 0) {
+        socket.disconnect(true)
+        return
+      }
+      expiryTimer = setTimeout(disconnectAtTokenExpiry, Math.min(remaining, 2_147_483_647))
+    }
+    disconnectAtTokenExpiry()
+    socket.once('disconnect', () => {
+      if (expiryTimer) clearTimeout(expiryTimer)
+    })
+    // Join user and session rooms before verifying session state so revocations cannot miss this socket.
+    void (async () => {
+      try {
+        await Promise.all([
+          socket.join(`session:${sessionFamilyId}`),
+          socket.join(`user:${auth.userId}`),
+        ])
+        const activeSession = await isSessionFamilyActive(auth.userId, sessionFamilyId)
+        if (!activeSession) {
+          socket.disconnect(true)
+          return
+        }
+        if (auth.organizationId && socket.connected) {
+          await socket.join(`org:${auth.organizationId}`)
+        }
+      } catch (error) {
+        logger.error('Failed to validate socket session after connection', {
+          userId: auth.userId,
+          error,
+        })
+        socket.disconnect(true)
+      }
+    })()
 
     socket.on('subscribe:project', async (projectId: unknown, ack?: (res: { ok: boolean; error?: string }) => void) => {
       try {

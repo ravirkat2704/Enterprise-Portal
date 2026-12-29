@@ -11,6 +11,8 @@ export interface AuthContext {
   role: EffectiveRole
   organizationId?: string
   membershipId?: string
+  sessionFamilyId?: string
+  accessTokenExpiresAt?: Date
   isSuperadmin: boolean
   user?: UserDocument
   membership?: MembershipDocument

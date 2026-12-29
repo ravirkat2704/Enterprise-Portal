@@ -16,6 +16,14 @@ export function getRealtimeServer(): SocketIOServer | null {
   return ioInstance
 }
 
+export function disconnectSessionFamilySockets(familyId: string): void {
+  ioInstance?.in(`session:${familyId}`).disconnectSockets(true)
+}
+
+export function disconnectUserSockets(userId: string): void {
+  ioInstance?.in(`user:${userId}`).disconnectSockets(true)
+}
+
 export function emitOrganizationEvent(organizationId: string, event: string, payload: unknown): void {
   if (!ioInstance) return
   ioInstance.to(`org:${organizationId}`).emit(event, payload)
