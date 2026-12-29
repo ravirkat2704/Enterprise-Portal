@@ -146,31 +146,22 @@ export default function AdminDashboardPage() {
   const loadOrganization = useCallback(async (orgId: string, announce = false) => {
     setBusy(true)
     try {
-      const [analytics, mems, depts, tms, projs, invs, acts, cfg, requests, catalog, orgTaskList] = await Promise.all([
-        workspaceService.orgAnalytics(orgId),
-        workspaceService.orgMembers(orgId),
-        workspaceService.orgDepartments(orgId),
-        workspaceService.orgTeams(orgId),
-        workspaceService.orgProjects(orgId),
-        workspaceService.orgInvitations(orgId),
-        workspaceService.orgActivity(orgId),
-        workspaceService.orgSettings(orgId),
-        courseService.organizationRequests(orgId),
-        courseService.catalog(),
-        workspaceService.orgTasks(orgId),
+      const results = await Promise.allSettled([
+        workspaceService.orgAnalytics(orgId).then((data) => setTaskMetrics(data.tasks)),
+        workspaceService.orgMembers(orgId).then((data) => setMembers(data.items)),
+        workspaceService.orgDepartments(orgId).then((data) => setDepartments(data.items)),
+        workspaceService.orgTeams(orgId).then((data) => setTeams(data.items)),
+        workspaceService.orgProjects(orgId).then((data) => setProjects(data.items)),
+        workspaceService.orgInvitations(orgId).then((data) => setInvitations(data.items)),
+        workspaceService.orgActivity(orgId).then((data) => setActivity(data.items)),
+        workspaceService.orgSettings(orgId).then((data) => setOrgSettings({ name: data.name, contactEmail: data.contactEmail, website: data.website, settings: data.settings })),
+        courseService.organizationRequests(orgId).then((data) => setCourseRequests(data.items)),
+        courseService.catalog().then((data) => setCourseCatalog(data.items)),
+        workspaceService.orgTasks(orgId).then((data) => setTasks(data.items)),
       ])
-      setTaskMetrics(analytics.tasks)
-      setMembers(mems.items)
-      setDepartments(depts.items)
-      setTeams(tms.items)
-      setProjects(projs.items)
-      setTasks(orgTaskList.items)
-      setInvitations(invs.items)
-      setActivity(acts.items)
-      setOrgSettings({ name: cfg.name, contactEmail: cfg.contactEmail, website: cfg.website, settings: cfg.settings })
-      setCourseRequests(requests.items)
-      setCourseCatalog(catalog.items)
-      if (announce) showNotice('Organization data synced.')
+      const failed = results.find((result) => result.status === 'rejected')
+      if (failed?.status === 'rejected') showNotice(failed.reason instanceof Error ? failed.reason.message : 'Some organization data could not be loaded.')
+      else if (announce) showNotice('Organization data synced.')
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to load organization data.')
     } finally {
@@ -208,6 +199,17 @@ export default function AdminDashboardPage() {
         if (timer) window.clearTimeout(timer)
         timer = window.setTimeout(() => {
           void loadOrganization(orgId, false)
+          if (['org:updated', 'org:deleted', 'member:updated'].includes(event)) {
+            void authService
+              .currentUser(true)
+              .then((account) => {
+                setUser(account)
+                if (account.role !== 'admin' || !account.organizationId) {
+                  setAccess('denied')
+                }
+              })
+              .catch(() => window.location.replace('/login'))
+          }
         }, 400)
       },
     })
@@ -1544,6 +1546,7 @@ function Members({
                 <div className="flex min-w-0 items-center gap-2.5">
                   <CommandAvatar
                     name={member.fullName}
+                    avatarUrl={member.avatarUrl}
                     onClick={() =>
                       setInspectPerson({
                         fullName: member.fullName,
@@ -1551,6 +1554,7 @@ function Members({
                         phone: member.phone,
                         designation: member.designation,
                         role: member.role,
+                        avatarUrl: member.avatarUrl,
                       })
                     }
                   />
@@ -1636,6 +1640,7 @@ function Members({
                     <div className="flex items-center gap-2.5">
                       <CommandAvatar
                         name={member.fullName}
+                        avatarUrl={member.avatarUrl}
                         onClick={() =>
                           setInspectPerson({
                             fullName: member.fullName,
@@ -1643,6 +1648,7 @@ function Members({
                             phone: member.phone,
                             designation: member.designation,
                             role: member.role,
+                            avatarUrl: member.avatarUrl,
                           })
                         }
                       />

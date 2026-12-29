@@ -233,6 +233,16 @@ export async function createProject(
     }
   }
 
+  const participantIds = [...new Set(input.participantMembershipIds ?? [])].map((id) =>
+    toObjectId(id, 'participantMembershipId'),
+  )
+  const validMembers = participantIds.length
+    ? await MembershipModel.find({ _id: { $in: participantIds }, organizationId: orgObjectId, status: 'active' })
+    : []
+  if (validMembers.length !== participantIds.length) {
+    throw new AppError(400, 'All project participants must belong to this organization.', 'INVALID_PARTICIPANT')
+  }
+
   const project = await ProjectModel.create({
     organizationId: orgObjectId,
     name: input.name.trim(),
@@ -268,18 +278,7 @@ export async function createProject(
     )
   }
 
-  if (input.participantMembershipIds && input.participantMembershipIds.length > 0) {
-    const uniqueIds = [...new Set(input.participantMembershipIds)].map((id) =>
-      toObjectId(id, 'participantMembershipId'),
-    )
-    const validMembers = await MembershipModel.find({
-      _id: { $in: uniqueIds },
-      organizationId: orgObjectId,
-      status: 'active',
-    })
-    if (validMembers.length !== uniqueIds.length) {
-      throw new AppError(400, 'All project participants must belong to this organization.', 'INVALID_PARTICIPANT')
-    }
+  if (validMembers.length > 0) {
     for (const member of validMembers) {
       await ProjectMemberModel.updateOne(
         { projectId: project._id, membershipId: member._id },
@@ -365,6 +364,7 @@ export async function updateProject(
 ) {
   const orgObjectId = toObjectId(organizationId, 'organizationId')
   const project = await assertProjectReadableByActor(actor, organizationId, projectId)
+  const previousManagerId = project.managerMembershipId?.toString()
 
   if (
     !actor.isSuperadmin &&
@@ -402,6 +402,24 @@ export async function updateProject(
     }
   }
   await project.save()
+
+  if (input.managerMembershipId !== undefined && previousManagerId !== project.managerMembershipId?.toString()) {
+    if (previousManagerId) {
+      await ProjectMemberModel.deleteOne(
+        { projectId: project._id, membershipId: previousManagerId, assignmentRole: 'lead' },
+      )
+    }
+    if (project.managerMembershipId) {
+      await ProjectMemberModel.updateOne(
+        { projectId: project._id, membershipId: project.managerMembershipId },
+        { $set: { assignmentRole: 'lead' }, $setOnInsert: {
+          organizationId: orgObjectId, projectId: project._id, membershipId: project.managerMembershipId,
+          addedByMembershipId: actor.membership?._id,
+        } },
+        { upsert: true },
+      )
+    }
+  }
 
   emitWorkspaceEvent(orgObjectId.toString(), project._id.toString(), 'project:updated', {
     id: project._id.toString(),

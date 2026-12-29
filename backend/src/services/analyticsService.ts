@@ -14,13 +14,93 @@ function parseDateRange(from?: unknown, to?: unknown): { start?: Date; end?: Dat
   return { start, end }
 }
 
-/**
- * Computes scoped task metrics without cross-employee ranking.
- * Formulas:
- * - completionRate = completed / (totalActive - cancelled) * 100
- * - onTimeRate = completedOnOrBeforeDeadline / completedWithDeadline * 100
- * - averageCycleTimeHours = mean((completedAt - (startedAt ?? createdAt)) in hours)
- */
+async function summarizeTasks(match: Record<string, unknown>) {
+  const now = new Date()
+  const isCompleted = { $eq: ['$status', 'completed'] }
+  const hasCompletedAt = { $ne: [{ $ifNull: ['$completedAt', null] }, null] }
+  const hasDeadline = { $ne: [{ $ifNull: ['$deadline', null] }, null] }
+  const [summary] = await TaskModel.aggregate<{
+    totalTasks: number
+    todo: number
+    inProgress: number
+    review: number
+    changesRequested: number
+    completed: number
+    cancelled: number
+    overdue: number
+    completedWithDeadline: number
+    completedOnTime: number
+    cycleSumHours: number
+    cycleCount: number
+  }>([
+    { $match: { ...match, deletedAt: { $exists: false } } },
+    {
+      $group: {
+        _id: null,
+        totalTasks: { $sum: 1 },
+        todo: { $sum: { $cond: [{ $eq: ['$status', 'todo'] }, 1, 0] } },
+        inProgress: { $sum: { $cond: [{ $eq: ['$status', 'in_progress'] }, 1, 0] } },
+        review: { $sum: { $cond: [{ $eq: ['$status', 'review'] }, 1, 0] } },
+        changesRequested: { $sum: { $cond: [{ $eq: ['$status', 'changes_requested'] }, 1, 0] } },
+        completed: { $sum: { $cond: [isCompleted, 1, 0] } },
+        cancelled: { $sum: { $cond: [{ $eq: ['$status', 'cancelled'] }, 1, 0] } },
+        overdue: {
+          $sum: {
+            $cond: [
+              { $and: [hasDeadline, { $lt: ['$deadline', now] }, { $not: [isCompleted] }, { $ne: ['$status', 'cancelled'] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        completedWithDeadline: {
+          $sum: { $cond: [{ $and: [isCompleted, hasDeadline, hasCompletedAt] }, 1, 0] },
+        },
+        completedOnTime: {
+          $sum: {
+            $cond: [{ $and: [isCompleted, hasDeadline, hasCompletedAt, { $lte: ['$completedAt', '$deadline'] }] }, 1, 0],
+          },
+        },
+        cycleSumHours: {
+          $sum: {
+            $cond: [
+              { $and: [isCompleted, hasCompletedAt] },
+              { $max: [0, { $divide: [{ $subtract: ['$completedAt', { $ifNull: ['$startedAt', '$createdAt'] }] }, 3_600_000] }] },
+              0,
+            ],
+          },
+        },
+        cycleCount: { $sum: { $cond: [{ $and: [isCompleted, hasCompletedAt] }, 1, 0] } },
+      },
+    },
+  ])
+
+  const totalTasks = summary?.totalTasks ?? 0
+  const todo = summary?.todo ?? 0
+  const inProgress = summary?.inProgress ?? 0
+  const review = summary?.review ?? 0
+  const changesRequested = summary?.changesRequested ?? 0
+  const completed = summary?.completed ?? 0
+  const cancelled = summary?.cancelled ?? 0
+  const activeTotal = totalTasks - cancelled
+  const cycleCount = summary?.cycleCount ?? 0
+  return {
+    totalTasks,
+    activeTasks: todo + inProgress + review + changesRequested,
+    pendingReview: review,
+    overdueTasks: summary?.overdue ?? 0,
+    completedTasks: completed,
+    cancelledTasks: cancelled,
+    completionRatePercent: activeTotal > 0 ? Math.round((completed / activeTotal) * 100) : 0,
+    onTimeRatePercent:
+      (summary?.completedWithDeadline ?? 0) > 0
+        ? Math.round(((summary?.completedOnTime ?? 0) / (summary?.completedWithDeadline ?? 1)) * 100)
+        : 100,
+    averageCycleTimeHours:
+      cycleCount > 0 ? Number(((summary?.cycleSumHours ?? 0) / cycleCount).toFixed(1)) : 0,
+  }
+}
+
 function summarizeTaskDocuments(
   tasks: Array<{
     status: string
@@ -30,7 +110,7 @@ function summarizeTaskDocuments(
     createdAt: Date
   }>,
 ) {
-  const now = new Date()
+  const now = Date.now()
   let todo = 0
   let inProgress = 0
   let review = 0
@@ -42,38 +122,24 @@ function summarizeTaskDocuments(
   let completedOnTime = 0
   let cycleSumHours = 0
   let cycleCount = 0
-
-  for (const t of tasks) {
-    if (t.status === 'todo') todo += 1
-    else if (t.status === 'in_progress') inProgress += 1
-    else if (t.status === 'review') review += 1
-    else if (t.status === 'changes_requested') changesRequested += 1
-    else if (t.status === 'completed') completed += 1
-    else if (t.status === 'cancelled') cancelled += 1
-
-    if (
-      t.deadline &&
-      t.deadline < now &&
-      t.status !== 'completed' &&
-      t.status !== 'cancelled'
-    ) {
-      overdue += 1
+  for (const task of tasks) {
+    if (task.status === 'todo') todo += 1
+    else if (task.status === 'in_progress') inProgress += 1
+    else if (task.status === 'review') review += 1
+    else if (task.status === 'changes_requested') changesRequested += 1
+    else if (task.status === 'completed') completed += 1
+    else if (task.status === 'cancelled') cancelled += 1
+    if (task.deadline && task.deadline.getTime() < now && !['completed', 'cancelled'].includes(task.status)) overdue += 1
+    if (task.status !== 'completed') continue
+    if (task.deadline && task.completedAt) {
+      completedWithDeadline += 1
+      if (task.completedAt <= task.deadline) completedOnTime += 1
     }
-
-    if (t.status === 'completed') {
-      if (t.deadline && t.completedAt) {
-        completedWithDeadline += 1
-        if (t.completedAt <= t.deadline) completedOnTime += 1
-      }
-      if (t.completedAt) {
-        const start = t.startedAt ?? t.createdAt
-        const hours = Math.max(0, (t.completedAt.getTime() - start.getTime()) / (1000 * 60 * 60))
-        cycleSumHours += hours
-        cycleCount += 1
-      }
+    if (task.completedAt) {
+      cycleSumHours += Math.max(0, (task.completedAt.getTime() - (task.startedAt ?? task.createdAt).getTime()) / 3_600_000)
+      cycleCount += 1
     }
   }
-
   const activeTotal = tasks.length - cancelled
   return {
     totalTasks: tasks.length,
@@ -83,17 +149,9 @@ function summarizeTaskDocuments(
     completedTasks: completed,
     cancelledTasks: cancelled,
     completionRatePercent: activeTotal > 0 ? Math.round((completed / activeTotal) * 100) : 0,
-    onTimeRatePercent:
-      completedWithDeadline > 0 ? Math.round((completedOnTime / completedWithDeadline) * 100) : 100,
+    onTimeRatePercent: completedWithDeadline > 0 ? Math.round((completedOnTime / completedWithDeadline) * 100) : 100,
     averageCycleTimeHours: cycleCount > 0 ? Number((cycleSumHours / cycleCount).toFixed(1)) : 0,
   }
-}
-
-async function summarizeTasks(match: Record<string, unknown>) {
-  const tasks = await TaskModel.find({ ...match, deletedAt: { $exists: false } })
-    .select('status deadline startedAt completedAt createdAt')
-    .lean()
-  return summarizeTaskDocuments(tasks)
 }
 
 export async function getOrganizationAnalytics(
@@ -231,10 +289,14 @@ export async function getEmployeeDashboardAnalytics(
   const orgObjectId = new mongoose.Types.ObjectId(actor.organizationId)
   const membershipId = actor.membership._id
   const { start, end } = parseDateRange(query.from, query.to)
+  const activeProjectIds = await ProjectModel.distinct('_id', {
+    organizationId: orgObjectId, deletedAt: { $exists: false },
+  })
 
   const taskMatch: Record<string, unknown> = {
     organizationId: orgObjectId,
     assigneeMembershipId: membershipId,
+    projectId: { $in: activeProjectIds },
   }
   if (start || end) {
     taskMatch.createdAt = {
@@ -245,7 +307,7 @@ export async function getEmployeeDashboardAnalytics(
 
   const [taskSummary, recentTasks] = await Promise.all([
     summarizeTasks(taskMatch),
-    TaskModel.find({ ...taskMatch, deletedAt: { $exists: false } })
+    TaskModel.find({ ...taskMatch, deletedAt: { $exists: false }, status: { $nin: ['completed', 'cancelled'] } })
       .sort({ deadline: 1, createdAt: -1 })
       .limit(10)
       .lean(),

@@ -14,6 +14,7 @@ const envSchema = z.object({
   SUPERADMIN_PASSWORD: z.string().optional(),
   SUPERADMIN_NAME: z.string().default('Platform Superadmin'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
+  BACKEND_PUBLIC_URL: z.string().url().optional(),
   EMAIL_APP_URL: z.string().url().default('https://enterprise-portal-frontend.onrender.com'),
   CORS_ORIGINS: z.string().default('http://127.0.0.1:5173'),
   INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(48),
@@ -63,6 +64,9 @@ export function validateStartupEnv(): AppEnv {
   }
   if (env.NODE_ENV === 'production' && (!env.JWT_REFRESH_SECRET || env.JWT_REFRESH_SECRET.length < 32)) {
     throw new Error('JWT_REFRESH_SECRET must be set to at least 32 characters in production.')
+  }
+  if (env.NODE_ENV === 'production' && process.env.DISABLE_RATE_LIMIT === 'true') {
+    throw new Error('DISABLE_RATE_LIMIT cannot be enabled in production.')
   }
   if (Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASS)) {
     throw new Error('SMTP_USER and SMTP_PASS must both be configured when SMTP auth is used.')

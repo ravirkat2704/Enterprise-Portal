@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 import { getAccessSecret } from '../config/env.js'
 import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
+import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { UserModel, type UserDocument } from '../models/User.js'
 import { clearAuthCookies, isSessionFamilyActive } from '../services/sessionService.js'
 import type { AuthContext } from '../types/express.js'
@@ -19,6 +20,7 @@ export interface PublicAuthUserDto {
   accountStatus?: 'active' | 'restricted' | 'blocked' | 'suspended' | 'deleted'
   membershipStatus?: 'active' | 'restricted' | 'blocked' | 'removed'
   organizationId?: string
+  organizationName?: string
   membershipId?: string
   designation?: string
   phone?: string
@@ -37,6 +39,7 @@ export function toPublicAuthUser(auth: AuthContext): PublicAuthUserDto {
     ...(auth.user?.accountStatus ? { accountStatus: auth.user.accountStatus } : {}),
     ...(auth.membership?.status ? { membershipStatus: auth.membership.status } : {}),
     ...(auth.organizationId ? { organizationId: auth.organizationId } : {}),
+    ...(auth.organizationName ? { organizationName: auth.organizationName } : {}),
     ...(auth.membership?._id ? { membershipId: auth.membership._id.toString() } : {}),
     ...(auth.membership?.designation ? { designation: auth.membership.designation } : {}),
     ...(auth.user?.phone ? { phone: auth.user.phone } : {}),
@@ -126,6 +129,7 @@ export async function resolveAuthContextForUser(
     email: user.email,
     role: selected.role,
     organizationId: selected.organizationId.toString(),
+    organizationName: org.name,
     membershipId: selected._id.toString(),
     isSuperadmin: false,
     user,
@@ -153,6 +157,19 @@ export async function authenticateTokenString(token: string): Promise<AuthContex
   }
   if (typeof payload.sid !== 'string' || !payload.sid) {
     throw new AppError(401, 'Your session must be refreshed. Please try again.', 'SESSION_UPGRADE_REQUIRED')
+  }
+
+  if (typeof payload.jti !== 'string') {
+    throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
+  }
+  const activeSession = await RefreshSessionModel.exists({
+    userId: payload.sub,
+    accessTokenJti: payload.jti,
+    revokedAt: { $exists: false },
+    expiresAt: { $gt: new Date() },
+  })
+  if (!activeSession) {
+    throw new AppError(401, 'Your session has been revoked. Please sign in again.', 'SESSION_REVOKED')
   }
 
   const user = await UserModel.findById(payload.sub)

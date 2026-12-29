@@ -39,6 +39,16 @@ export function emitUserEvent(userId: string, event: string, payload: unknown): 
   ioInstance.to(`user:${userId}`).emit(event, payload)
 }
 
+export function emitPlatformEvent(event: string, payload: unknown): void {
+  if (!ioInstance) return
+  ioInstance.to('platform:superadmin').emit(event, payload)
+}
+
+export function disconnectUserSockets(userId: string): void {
+  if (!ioInstance) return
+  ioInstance.in(`user:${userId}`).disconnectSockets(true)
+}
+
 export function emitWorkspaceEvent(
   organizationId: string,
   projectId: string | undefined,
@@ -48,9 +58,14 @@ export function emitWorkspaceEvent(
   if (!ioInstance) return
   if (projectId) {
     ioInstance.to(`project:${projectId}`).emit(event, payload)
-    return
+    ioInstance.to(`org:${organizationId}`).emit(event, {
+      organizationId,
+      change: 'workspace-updated',
+    })
+  } else {
+    ioInstance.to(`org:${organizationId}`).emit(event, payload)
   }
-  ioInstance.to(`org:${organizationId}`).emit(event, payload)
+  ioInstance.to('platform:superadmin').emit(event, payload)
 }
 
 export function emitUserNotification(userId: string, payload: unknown): void {
@@ -117,15 +132,13 @@ export async function recordActivityEvent(input: ActivityInput): Promise<void> {
   try {
     const created = await ActivityEventModel.create(input)
     if (input.organizationId) {
-      emitOrganizationEvent(input.organizationId.toString(), 'activity:new', {
+      const payload = {
         id: created._id.toString(),
-        action: created.action,
-        entityType: created.entityType,
-        entityId: created.entityId,
-        summary: created.summary,
-        actorName: created.actorName,
+        organizationId: created.organizationId?.toString(),
         createdAt: created.createdAt,
-      })
+      }
+      emitOrganizationEvent(input.organizationId.toString(), 'activity:new', payload)
+      emitPlatformEvent('activity:new', payload)
     }
   } catch (error) {
     logger.error('Failed to persist activity event', { action: input.action, error })

@@ -42,6 +42,8 @@ export type PlatformUserRecord = {
   id: string
   fullName: string
   email: string
+  phone?: string
+  avatarUrl?: string
   accountStatus: 'active' | 'restricted' | 'blocked' | 'suspended' | 'deleted'
   role: 'admin' | 'manager' | 'employee'
   designation?: string
@@ -82,6 +84,8 @@ export type PlatformHierarchyOrg = {
     userId?: string
     fullName?: string
     email?: string
+    phone?: string
+    avatarUrl?: string
     role: 'admin' | 'manager' | 'employee'
     designation?: string
     departmentId?: string
@@ -169,6 +173,11 @@ export const superadminService = {
     apiRequest<{ message: string }>(
       `/platform/organizations/${encodeURIComponent(id)}/reactivate`,
       { method: 'POST' },
+    ),
+  deleteOrganization: (id: string) =>
+    apiRequest<{ message: string; organizationId: string; unassignedCount: number }>(
+      `/platform/organizations/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
     ),
   inviteAdmin: (
     organizationId: string,

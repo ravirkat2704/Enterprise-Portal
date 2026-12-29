@@ -52,8 +52,8 @@ function setCachedUser(user: AuthUser | null) {
 }
 
 export const authService = {
-  async currentUser(): Promise<AuthUser> {
-    if (cachedUser && cachedUser.expiresAt > Date.now()) {
+  async currentUser(forceRefresh = false): Promise<AuthUser> {
+    if (!forceRefresh && cachedUser && cachedUser.expiresAt > Date.now()) {
       return cachedUser.user
     }
     let data: { user?: unknown }

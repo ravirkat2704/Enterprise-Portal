@@ -73,9 +73,13 @@ router.get(
       defaultSortBy: 'deadline',
     })
 
+    const activeProjectIds = await ProjectModel.distinct('_id', {
+      organizationId: orgId, deletedAt: { $exists: false },
+    })
     const filter: Record<string, unknown> = {
       organizationId: orgId,
       assigneeMembershipId: membershipId,
+      projectId: { $in: activeProjectIds },
       deletedAt: { $exists: false },
     }
     if (typeof request.query.status === 'string') {

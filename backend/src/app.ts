@@ -6,6 +6,7 @@ import mongoose from 'mongoose'
 import { getAllowedOrigins } from './config/env.js'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js'
 import { requestContext } from './middleware/requestContext.js'
+import { apiRateLimiter } from './middleware/rateLimiters.js'
 import attachmentsRouter from './routes/attachments.js'
 import authRouter from './routes/auth.js'
 import coursesRouter from './routes/courses.js'
@@ -41,6 +42,7 @@ export function createApp(): Express {
   app.use(express.json({ limit: '256kb' }))
   app.use(cookieParser())
   app.use(requestContext)
+  app.use('/api', apiRateLimiter)
 
   const healthHandler = (_request: express.Request, response: express.Response) => {
     const connected = mongoose.connection.readyState === 1

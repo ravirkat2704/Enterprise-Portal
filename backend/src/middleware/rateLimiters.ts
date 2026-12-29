@@ -16,4 +16,5 @@ export const otpRateLimiter = createLimiter(15 * 60 * 1000, 10)
 export const invitationRateLimiter = createLimiter(15 * 60 * 1000, 30)
 export const exportRateLimiter = createLimiter(15 * 60 * 1000, 20)
 export const uploadRateLimiter = createLimiter(15 * 60 * 1000, 40)
+export const apiRateLimiter = createLimiter(15 * 60 * 1000, 300)
 

@@ -1,17 +1,27 @@
 import mongoose from 'mongoose'
 import { ActivityEventModel } from '../models/ActivityEvent.js'
 import { CourseModel } from '../models/Course.js'
+import { CourseRequestModel } from '../models/CourseRequest.js'
 import { DepartmentModel } from '../models/Department.js'
 import { InvitationModel } from '../models/Invitation.js'
 import { MembershipModel, type OrgRole } from '../models/Membership.js'
 import { OrganizationModel, type OrganizationSettings } from '../models/Organization.js'
+import { ProjectMemberModel } from '../models/ProjectMember.js'
+import { ProjectModel } from '../models/Project.js'
+import { TaskModel } from '../models/Task.js'
 import { TeamModel } from '../models/Team.js'
 import { UserModel } from '../models/User.js'
 import type { AuthContext } from '../types/express.js'
 import { AppError } from '../utils/errors.js'
 import { parsePagination } from '../utils/pagination.js'
 import { toObjectId } from '../utils/validation.js'
-import { recordActivityEvent, recordAuditLog } from './auditService.js'
+import {
+  emitOrganizationEvent,
+  emitPlatformEvent,
+  emitUserEvent,
+  recordActivityEvent,
+  recordAuditLog,
+} from './auditService.js'
 import { revokeAllUserSessions } from './sessionService.js'
 
 interface RequestMeta {
@@ -84,9 +94,9 @@ export async function listOrganizationMembers(
       .sort({ [sortBy]: sortOrder })
       .skip(skip)
       .limit(limit)
-      .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string; phone?: string } }>(
+      .populate<{ userId: { _id: mongoose.Types.ObjectId; fullName: string; email: string; phone?: string; avatarUrl?: string } }>(
         'userId',
-        'fullName email phone',
+        'fullName email phone avatarUrl',
       )
       .populate<{ departmentId?: { _id: mongoose.Types.ObjectId; name: string } }>('departmentId', 'name')
       .populate<{ teamId?: { _id: mongoose.Types.ObjectId; name: string } }>('teamId', 'name')
@@ -100,6 +110,7 @@ export async function listOrganizationMembers(
     fullName: m.userId?.fullName ?? '',
     email: m.userId?.email ?? '',
     phone: m.userId?.phone,
+    avatarUrl: m.userId?.avatarUrl,
     role: m.role,
     designation: m.designation,
     courseDomains: m.courseDomains ?? [],
@@ -192,6 +203,15 @@ export async function updateOrganizationMember(
         status: 'active',
       })
       if (!manager) throw new AppError(400, 'Invalid reporting manager for this organization.', 'INVALID_MANAGER')
+      const visited = new Set<string>([target._id.toString()])
+      let current: typeof manager | null = manager
+      while (current) {
+        const id = current._id.toString()
+        if (visited.has(id)) throw new AppError(400, 'This assignment would create a reporting cycle.', 'INVALID_MANAGER')
+        visited.add(id)
+        if (!current.managerMembershipId) break
+        current = await MembershipModel.findOne({ _id: current.managerMembershipId, organizationId: orgObjectId })
+      }
       target.managerMembershipId = manager._id
     }
   }
@@ -231,8 +251,57 @@ export async function updateOrganizationMember(
   }
 
   if (roleChanged) {
+    if (resultingRole !== 'manager') {
+      await Promise.all([
+        ProjectModel.updateMany(
+          { organizationId: orgObjectId, managerMembershipId: target._id },
+          { $unset: { managerMembershipId: 1 } },
+        ),
+        TaskModel.updateMany(
+          { organizationId: orgObjectId, reviewerMembershipId: target._id },
+          { $unset: { reviewerMembershipId: 1 } },
+        ),
+        DepartmentModel.updateMany(
+          { organizationId: orgObjectId, leadMembershipId: target._id },
+          { $unset: { leadMembershipId: 1 } },
+        ),
+        TeamModel.updateMany(
+          { organizationId: orgObjectId, leadMembershipId: target._id },
+          { $unset: { leadMembershipId: 1 } },
+        ),
+        MembershipModel.updateMany(
+          { organizationId: orgObjectId, managerMembershipId: target._id },
+          { $unset: { managerMembershipId: 1 } },
+        ),
+        CourseRequestModel.updateMany(
+          { organizationId: orgObjectId, assignedManagerMembershipId: target._id, status: 'pending_manager' },
+          { $set: { status: 'pending_routing' }, $unset: { assignedManagerMembershipId: 1 } },
+        ),
+      ])
+    }
     await revokeAllUserSessions(target.userId, 'role_changed')
+  } else if (input.courseDomains !== undefined && resultingRole === 'manager') {
+    const allowedCourses = await CourseModel.find({ code: { $in: target.courseDomains ?? [] } }).distinct('_id')
+    await CourseRequestModel.updateMany(
+      {
+        organizationId: orgObjectId,
+        assignedManagerMembershipId: target._id,
+        status: 'pending_manager',
+        courseId: { $nin: allowedCourses },
+      },
+      { $set: { status: 'pending_routing' }, $unset: { assignedManagerMembershipId: 1 } },
+    )
   }
+
+  const memberPayload = {
+    organizationId: orgObjectId.toString(),
+    membershipId: target._id.toString(),
+    userId: target.userId.toString(),
+    role: target.role,
+  }
+  emitOrganizationEvent(orgObjectId.toString(), 'member:updated', memberPayload)
+  emitUserEvent(target.userId.toString(), 'member:updated', memberPayload)
+  emitPlatformEvent('member:updated', memberPayload)
 
   await recordAuditLog({
     scope: 'organization',
@@ -294,10 +363,10 @@ export async function changeMemberAccess(
         'FORBIDDEN',
       )
     }
-    if (action === 'block' || action === 'remove') {
+    if (action === 'block' || action === 'unblock' || action === 'remove') {
       throw new AppError(
         403,
-        'Only Organization Admins can block or remove memberships.',
+        'Only Organization Admins can block, unblock, or remove memberships.',
         'FORBIDDEN',
       )
     }
@@ -328,9 +397,53 @@ export async function changeMemberAccess(
 
   await target.save()
 
+  if (action === 'block' || action === 'remove') {
+    await Promise.all([
+      ProjectModel.updateMany(
+        { organizationId: orgObjectId, managerMembershipId: target._id },
+        { $unset: { managerMembershipId: 1 } },
+      ),
+      ProjectMemberModel.deleteMany({ organizationId: orgObjectId, membershipId: target._id }),
+      TaskModel.updateMany(
+        { organizationId: orgObjectId, assigneeMembershipId: target._id, status: { $nin: ['completed', 'cancelled'] } },
+        { $unset: { assigneeMembershipId: 1 } },
+      ),
+      TaskModel.updateMany(
+        { organizationId: orgObjectId, reviewerMembershipId: target._id },
+        { $unset: { reviewerMembershipId: 1 } },
+      ),
+      DepartmentModel.updateMany(
+        { organizationId: orgObjectId, leadMembershipId: target._id },
+        { $unset: { leadMembershipId: 1 } },
+      ),
+      TeamModel.updateMany(
+        { organizationId: orgObjectId, leadMembershipId: target._id },
+        { $unset: { leadMembershipId: 1 } },
+      ),
+      MembershipModel.updateMany(
+        { organizationId: orgObjectId, managerMembershipId: target._id },
+        { $unset: { managerMembershipId: 1 } },
+      ),
+      CourseRequestModel.updateMany(
+        { organizationId: orgObjectId, assignedManagerMembershipId: target._id, status: 'pending_manager' },
+        { $set: { status: 'pending_routing' }, $unset: { assignedManagerMembershipId: 1 } },
+      ),
+    ])
+  }
+
   if (action === 'restrict' || action === 'block' || action === 'remove') {
     await revokeAllUserSessions(target.userId, `membership_${action}`)
   }
+
+  const accessPayload = {
+    organizationId: orgObjectId.toString(),
+    membershipId: target._id.toString(),
+    userId: target.userId.toString(),
+    status: target.status,
+  }
+  emitOrganizationEvent(orgObjectId.toString(), 'member:updated', accessPayload)
+  emitUserEvent(target.userId.toString(), 'member:updated', accessPayload)
+  emitPlatformEvent('member:updated', accessPayload)
 
   await recordAuditLog({
     scope: 'organization',
@@ -715,6 +828,17 @@ export async function updateOrganizationSettings(
     org.settings = { ...org.settings, ...input.settings }
   }
   await org.save()
+
+  emitOrganizationEvent(org._id.toString(), 'org:updated', {
+    organizationId: org._id.toString(),
+    name: org.name,
+    status: org.status,
+  })
+  emitPlatformEvent('org:updated', {
+    organizationId: org._id.toString(),
+    name: org.name,
+    status: org.status,
+  })
 
   await recordAuditLog({
     scope: 'organization',

@@ -33,6 +33,7 @@ import {
   changePlatformUserAccess,
   createOrganization,
   createPlan,
+  deleteOrganization,
   getPlatformHierarchy,
   getPlatformOverview,
   getPlatformSettings,
@@ -280,6 +281,22 @@ router.post(
       },
     )
     response.json({ message: 'Organization reactivated.', organization: updated })
+  }),
+)
+
+router.delete(
+  '/organizations/:organizationId',
+  asyncHandler(async (request, response) => {
+    const result = await deleteOrganization(
+      request.auth!,
+      String(request.params.organizationId),
+      {
+        requestId: request.requestId,
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+      },
+    )
+    response.json(result)
   }),
 )
 

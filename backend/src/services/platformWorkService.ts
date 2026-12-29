@@ -49,6 +49,8 @@ export async function listPlatformTasks(query: Record<string, unknown>) {
     defaultSortBy: 'createdAt',
   })
   const filter: Record<string, unknown> = { deletedAt: { $exists: false } }
+  const deletedProjectIds = await ProjectModel.distinct('_id', { deletedAt: { $exists: true } })
+  if (deletedProjectIds.length) filter.projectId = { $nin: deletedProjectIds }
   if (typeof query.status === 'string') filter.status = query.status
   if (typeof query.q === 'string' && query.q.trim()) {
     const escaped = query.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

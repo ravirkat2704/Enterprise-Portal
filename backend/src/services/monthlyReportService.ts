@@ -4,6 +4,7 @@ import { sendMailOrFail } from '../config/mailer.js'
 import { MembershipModel } from '../models/Membership.js'
 import { MonthlyReportRunModel } from '../models/MonthlyReportRun.js'
 import { OrganizationModel } from '../models/Organization.js'
+import { ProjectModel } from '../models/Project.js'
 import { TaskModel } from '../models/Task.js'
 import { getOrganizationAnalytics } from './analyticsService.js'
 
@@ -56,6 +57,9 @@ export async function dispatchMonthlyPerformanceReports(now = new Date()): Promi
         to: periodEnd.toISOString(),
       })
       const stats = report.tasks
+      const projectsCreated = await ProjectModel.countDocuments({
+        organizationId, deletedAt: { $exists: false }, createdAt: { $gte: periodStart, $lte: periodEnd },
+      })
       const employees = await MembershipModel.find({ organizationId, role: 'employee', status: 'active' })
         .populate<{ userId: { email: string; fullName?: string } }>('userId', 'email fullName').lean()
       const employeeIds = employees.map((member) => member._id)
@@ -76,13 +80,13 @@ export async function dispatchMonthlyPerformanceReports(now = new Date()): Promi
         const completed = assigned.filter((task) => task.status === 'completed').length
         const overdue = assigned.filter((task) => task.status !== 'completed' && task.status !== 'cancelled' && task.deadline && task.deadline < periodEnd).length
         const name = member.userId?.fullName?.trim() || member.userId?.email || 'Employee'
-        return { name, email: member.userId?.email ?? '', assigned: assigned.length, completed, open: assigned.length - completed, overdue }
+        return { name, email: member.userId?.email ?? '', assigned: assigned.length, completed, open: assigned.filter((task) => task.status !== 'completed' && task.status !== 'cancelled').length, overdue }
       }).filter((item) => item.assigned > 0)
       const periodLabel = periodStart.toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
       const frontendUrl = getEnv().FRONTEND_URL.replace(/\/+$/, '')
       const text = [
         `${organization.name} monthly performance report — ${periodLabel}`,
-        `Projects: ${report.projects}`,
+        `Projects created: ${projectsCreated}`,
         `Tasks created in period: ${stats.totalTasks}`,
         `Completed: ${stats.completedTasks}`,
         `Completion rate: ${stats.completionRatePercent}%`,
@@ -92,11 +96,11 @@ export async function dispatchMonthlyPerformanceReports(now = new Date()): Promi
         '',
         'Employee performance (tasks created during this period):',
         ...(performance.length ? performance.map((employee) => `${employee.name} (${employee.email}) — assigned ${employee.assigned}, completed ${employee.completed}, open ${employee.open}, overdue ${employee.overdue}`) : ['No employee tasks were created during this period.']),
-        `Open dashboard: ${frontendUrl}/admin`,
+        `Open dashboard: ${frontendUrl}/admin-dashboard`,
       ].join('\n')
       const escape = (value: string) => value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
       const employeeRows = performance.map((employee) => `<tr><td>${escape(employee.name)}</td><td>${escape(employee.email)}</td><td>${employee.assigned}</td><td>${employee.completed}</td><td>${employee.open}</td><td>${employee.overdue}</td></tr>`).join('')
-      const html = `<h2>${escape(organization.name)} monthly performance report</h2><p>${periodLabel}</p><ul><li>Projects: ${report.projects}</li><li>Tasks created in period: ${stats.totalTasks}</li><li>Completed: ${stats.completedTasks}</li><li>Completion rate: ${stats.completionRatePercent}%</li><li>On-time rate: ${stats.onTimeRatePercent}%</li><li>Overdue: ${stats.overdueTasks}</li><li>Average cycle time: ${stats.averageCycleTimeHours} hours</li></ul><h3>Employee performance</h3><table><thead><tr><th>Employee</th><th>Email</th><th>Assigned</th><th>Completed</th><th>Open</th><th>Overdue</th></tr></thead><tbody>${employeeRows || '<tr><td colspan="6">No employee tasks were created during this period.</td></tr>'}</tbody></table><p><a href="${frontendUrl}/admin">Open dashboard</a></p>`
+      const html = `<h2>${escape(organization.name)} monthly performance report</h2><p>${periodLabel}</p><ul><li>Projects created: ${projectsCreated}</li><li>Tasks created in period: ${stats.totalTasks}</li><li>Completed: ${stats.completedTasks}</li><li>Completion rate: ${stats.completionRatePercent}%</li><li>On-time rate: ${stats.onTimeRatePercent}%</li><li>Overdue: ${stats.overdueTasks}</li><li>Average cycle time: ${stats.averageCycleTimeHours} hours</li></ul><h3>Employee performance</h3><table><thead><tr><th>Employee</th><th>Email</th><th>Assigned</th><th>Completed</th><th>Open</th><th>Overdue</th></tr></thead><tbody>${employeeRows || '<tr><td colspan="6">No employee tasks were created during this period.</td></tr>'}</tbody></table><p><a href="${frontendUrl}/admin-dashboard">Open dashboard</a></p>`
       await sendMailOrFail({
         to: recipients[0]!,
         ...(recipients.length > 1 ? { bcc: recipients.slice(1) } : {}),
@@ -111,7 +115,7 @@ export async function dispatchMonthlyPerformanceReports(now = new Date()): Promi
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 280) : 'Report email failed.'
       await MonthlyReportRunModel.updateOne({ _id: run._id }, {
-        $set: { status: 'failed', errorMessage: message, lockExpiresAt: new Date(0) },
+        $set: { status: 'failed', errorMessage: message, lockExpiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000) },
       })
       logger.error('Monthly performance report delivery failed', { organizationId: organizationId.toString(), periodKey, error })
     }

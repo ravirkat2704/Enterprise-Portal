@@ -3,7 +3,9 @@ import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 import { getAccessSecret, getEnv } from '../config/env.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
+import { PlatformSettingsModel } from '../models/PlatformSettings.js'
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
+import { disconnectUserSockets } from './auditService.js'
 import { AppError } from '../utils/errors.js'
 import { disconnectSessionFamilySockets, disconnectUserSockets } from './auditService.js'
 
@@ -20,10 +22,11 @@ export interface IssuedSession {
 
 export function signAccessToken(userId: string, isSuperadmin: boolean, familyId: string): string {
   const env = getEnv()
-  return jwt.sign(
+  const jti = generateOpaqueToken(12)
+  const token = jwt.sign(
     {
       sub: userId,
-      jti: generateOpaqueToken(12),
+      jti,
       isSuperadmin,
       sid: familyId,
     },
@@ -33,6 +36,13 @@ export function signAccessToken(userId: string, isSuperadmin: boolean, familyId:
       expiresIn: env.ACCESS_TOKEN_TTL as jwt.SignOptions['expiresIn'],
     },
   )
+  return { token, jti }
+}
+
+async function getSessionExpiry(): Promise<Date> {
+  const settings = await PlatformSettingsModel.findOne({ key: 'default' }).select('sessionDurationHours').lean()
+  const hours = settings?.sessionDurationHours ?? getEnv().REFRESH_TOKEN_TTL_DAYS * 24
+  return new Date(Date.now() + hours * 60 * 60 * 1000)
 }
 
 export function setAuthCookies(response: Response, session: IssuedSession): void {
@@ -80,7 +90,6 @@ export async function createRefreshSession(
   meta: SessionMetadata = {},
   familyId = generateOpaqueToken(16),
 ): Promise<IssuedSession> {
-  const env = getEnv()
   const rawRefresh = generateOpaqueToken(48)
   const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
   const absoluteExpiresAt = refreshExpiresAt
@@ -88,6 +97,7 @@ export async function createRefreshSession(
   await RefreshSessionModel.create({
     userId,
     tokenHash: sha256Hex(rawRefresh),
+    accessTokenJti: accessToken.jti,
     familyId,
     expiresAt: refreshExpiresAt,
     absoluteExpiresAt,
@@ -194,6 +204,7 @@ export async function rotateRefreshSession(
   await RefreshSessionModel.create({
     userId: existing.userId,
     tokenHash: nextHash,
+    accessTokenJti: accessToken.jti,
     familyId: existing.familyId,
     expiresAt: refreshExpiresAt,
     absoluteExpiresAt,
