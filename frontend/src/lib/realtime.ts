@@ -36,12 +36,29 @@ function joinProjectRoom(socket: Socket, projectId: string): void {
   })
 }
 
+function resolveSocketTransports(): Array<'polling' | 'websocket'> {
+  const configured = String(import.meta.env.VITE_SOCKET_TRANSPORTS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value): value is 'polling' | 'websocket' =>
+      value === 'polling' || value === 'websocket',
+    )
+  if (configured.length) return configured
+  // Same-origin production proxies (such as Render Static Site rewrites) may not
+  // forward TLS WebSocket upgrades. Default to HTTP long-polling so auth stays
+  // on HttpOnly/Secure/SameSite=Lax cookies without repeated 400 handshake errors.
+  // Set VITE_SOCKET_TRANSPORTS=websocket,polling when behind a WS-capable proxy.
+  return import.meta.env.PROD && !API_ORIGIN ? ['polling'] : ['websocket', 'polling']
+}
+
 function getSocket(): Socket {
   if (!sharedSocket) {
     const target = API_ORIGIN || undefined
+    const transports = resolveSocketTransports()
     sharedSocket = io(target, {
       withCredentials: true,
-      transports: ['websocket', 'polling'],
+      transports,
+      upgrade: transports.includes('websocket'),
       reconnectionDelay: 2000,
     })
     sharedSocket.on('connect', () => {
