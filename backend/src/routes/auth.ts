@@ -1,6 +1,11 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { authenticateTokenString, requireAuth, toPublicAuthUser } from '../middleware/authenticate.js'
+import {
+  authenticateTokenString,
+  extractAccessToken,
+  requireAuth,
+  toPublicAuthUser,
+} from '../middleware/authenticate.js'
 import { csrfProtection, issueCsrfToken } from '../middleware/csrf.js'
 import { MembershipModel } from '../models/Membership.js'
 import { UserModel } from '../models/User.js'
@@ -230,8 +235,7 @@ router.post(
   asyncHandler(async (request, response) => {
     const rawRefresh =
       typeof request.cookies?.refreshToken === 'string' ? request.cookies.refreshToken : undefined
-    const rawAccess =
-      typeof request.cookies?.accessToken === 'string' ? request.cookies.accessToken : undefined
+    const rawAccess = extractAccessToken(request)
     let actor = request.auth
     if (!actor && rawAccess) {
       actor = await authenticateTokenString(rawAccess).catch(() => undefined)
@@ -244,6 +248,7 @@ router.post(
             email: actor.email,
             role: actor.role,
             organizationId: actor.organizationId,
+            sessionFamilyId: actor.sessionFamilyId,
           }
         : undefined,
       {

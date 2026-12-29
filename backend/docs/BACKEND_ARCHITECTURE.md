@@ -80,7 +80,7 @@ todo ──► in_progress ──► review ──► completed
 | `notifications` | User notifications & read tracking | `recipientUserId + readAt + createdAt` | Retained per org policy |
 | `activityevents` | User-facing workspace activity feed | `organizationId + createdAt`, `scope + createdAt` | Retained per org policy |
 | `auditlogs` | Append-only security & admin audit trail | `scope + createdAt`, `organizationId + createdAt`, `actorUserId + createdAt` | Append-only; retained per `PlatformSettings.auditRetentionMonths` |
-| `refreshsessions` | Hashed rotating refresh tokens | `tokenHash` (unique), `familyId`, `userId + revokedAt + expiresAt` | Revoked on logout, rotation, password reset, restriction, or role change |
+| `refreshsessions` | Hashed rotating refresh tokens | `tokenHash` (unique), `familyId`, `userId + revokedAt + expiresAt` | Family revocation invalidates access tokens; refresh lifetime is absolute and capped from session creation |
 | `passwordresetotps` | Hashed 6-digit OTPs & single-use reset tokens | `email + consumedAt + expiresAt`, `resetTokenHash` | Single-use, 10m OTP expiry, 5 max attempts, 15m reset token |
 | `exportjobs` | Authorized async/sync report exports | `requestedByUserId + createdAt`, `organizationId + createdAt` | Short-lived download token (1 hour `expiresAt`) |
 | `plans` & `subscriptions` | Platform plans & org subscription status | `plans.code` (unique), `subscriptions.organizationId` (unique) | Retained for billing/audit history |
@@ -107,13 +107,13 @@ All routes are mounted under `/api`:
 - **Manager Scope**: `/manager/{dashboard,team,team/:membershipId/access,projects,tasks,invitations,reports,activity}`
 - **Employee Scope**: `/employee/{dashboard,tasks,projects,reports,activity,profile}`
 - **Notifications & Exports**: `/notifications`, `/notifications/:id/read`, `/exports`, `/exports/:id/download`
-- **Realtime (Socket.IO)**: Authenticates via `accessToken` cookie or `handshake.auth.token`, auto-joins `user:<id>` and `org:<orgId>`, and authorizes `subscribe:project` against MongoDB membership/task ownership.
+- **Realtime (Socket.IO)**: Authenticates via `accessToken` cookie or `handshake.auth.token`, auto-joins user, organization, and session-family rooms, and authorizes `subscribe:project` against MongoDB membership/task ownership. Sockets disconnect on session revocation or access-token expiry.
 
 ## 7. Frontend Integration Notes (Action Items for Frontend Teammate)
 
 Do **not** keep sample records once connected. Recommended frontend updates:
 1. **Invitation Setup Page (`/accept-invitation`)**: Invitation email includes the invitee email, a temporary password, and a single-use setup link. The page verifies the temporary password and submits the invitee name and chosen new password to `POST /api/invitations/accept`.
-2. **Token Refresh Handling**: On `401` from protected routes, call `POST /api/auth/refresh` (with `X-CSRF-Token` and `credentials: 'include'`) and retry once before redirecting to `/login`.
+2. **Token Refresh Handling**: On `401` from protected routes (including `SESSION_UPGRADE_REQUIRED` for legacy access tokens lacking `sid`), call `POST /api/auth/refresh` (with `X-CSRF-Token` and `credentials: 'include'`) and retry once before redirecting to `/login`. Sessions that are revoked or exceed their fixed `absoluteExpiresAt` cannot be refreshed and require re-login; connected sockets disconnect automatically.
 3. **`superadminService.ts` Alignment**:
    - Migrate base paths from `/superadmin/...` to `/platform/...` (temporary `/api/superadmin/*` aliases are mounted for backwards compatibility).
    - Paginated list endpoints return `{ items, pagination: { page, limit, total, totalPages } }` instead of raw arrays.

@@ -81,7 +81,7 @@ paths:
         '401': { description: Invalid or reused refresh token }
   /auth/logout:
     post:
-      summary: Revoke refresh session and clear auth cookies
+      summary: Revoke the session family and clear auth cookies
       responses:
         '200': { description: Signed out }
   /auth/me:

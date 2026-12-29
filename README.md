@@ -45,20 +45,23 @@ This waits for the backend health check before opening the frontend, proxies `/a
 
 ### Authentication API
 
-All endpoints are under `/api/auth` and use JSON request/response bodies. Login sets a signed JWT in an HttpOnly `accessToken` cookie; frontend API requests include credentials, and protected API routes should use the backend `requireAuth` middleware. It verifies the cookie JWT or a `Bearer` token, checks regular users still exist, and supports role checks through `requireRoles`. The `/me` endpoint requires authentication. Registration creates the employee account, sends a welcome email, and returns to the login page without signing the user in.
+All endpoints are under `/api/auth` and use JSON request/response bodies. Login sets a signed JWT in an HttpOnly `accessToken` cookie and a rotating refresh token in an HttpOnly cookie; frontend API requests include credentials, and protected API routes should use the backend `requireAuth` middleware. It verifies the token and active session family, so logout and other session revocations invalidate copied access tokens immediately. Refresh sessions have a fixed absolute lifetime. The `/me` endpoint requires authentication. Registration creates the employee account, sends a welcome email, and returns to the login page without signing the user in.
 
 | Method | Path | Request body | Purpose |
 | --- | --- | --- | --- |
 | `POST` | `/register` | `{ "fullName", "email", "password" }` | Create an employee account and send a welcome email |
 | `POST` | `/login` | `{ "email", "password" }` | Sign in as an employee or configured superadmin |
+| `POST` | `/refresh` | `{}` (or `refreshToken` cookie) | Rotate the refresh token and issue a fresh access cookie within the session's absolute lifetime |
 | `POST` | `/forgot-password` | `{ "email" }` | Send a six-digit password reset code |
 | `POST` | `/verify-reset-code` | `{ "email", "code" }` | Verify the code and return a short-lived reset token |
 | `POST` | `/reset-password` | `{ "token", "password" }` | Set a new password using the verified reset token |
 | `GET` | `/csrf-token` | — | Create a CSRF token for browser state-changing requests |
 | `GET` | `/me` | — | Return the current signed-in user |
-| `POST` | `/logout` | — | Clear the session cookie |
+| `POST` | `/logout` | — | Revoke the session family and clear auth cookies |
 
 Passwords must be at least 8 characters and no more than 72 UTF-8 bytes. Reset codes expire after 10 minutes and allow up to five attempts. A verified reset token expires after 15 minutes. The health endpoint is `GET /api/health`. Browser state-changing requests include a double-submit CSRF token.
+
+**Session upgrade and security notes:** Legacy access tokens issued without a session-family `sid` claim return `401 SESSION_UPGRADE_REQUIRED` without clearing the refresh cookie so browser clients can transparently refresh once via `POST /api/auth/refresh`. Sessions that are revoked (logout, refresh reuse, password reset, admin restriction/role change/deletion) or exceed their fixed `absoluteExpiresAt` require signing in again, and connected Socket.IO sessions disconnect automatically. `HttpOnly` prevents frontend JavaScript from reading cookies, but it does not hide a live cookie from the browser owner or DevTools; a copied live cookie remains a bearer credential until revoked or expired.
 
 ## Frontend setup
 

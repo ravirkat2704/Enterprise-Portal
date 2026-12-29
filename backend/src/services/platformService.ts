@@ -27,13 +27,7 @@ import type { AuthContext } from '../types/express.js'
 import { AppError } from '../utils/errors.js'
 import { parsePagination } from '../utils/pagination.js'
 import { slugify, toObjectId } from '../utils/validation.js'
-import {
-  emitOrganizationEvent,
-  emitPlatformEvent,
-  emitUserEvent,
-  recordActivityEvent,
-  recordAuditLog,
-} from './auditService.js'
+import { disconnectUserSockets, recordActivityEvent, recordAuditLog } from './auditService.js'
 import { createInvitation } from './invitationService.js'
 import { revokeAllUserSessions } from './sessionService.js'
 
@@ -533,6 +527,7 @@ export async function changePlatformUserAccess(
       PasswordResetOtpModel.deleteMany({ userId: targetUserId }),
       NotificationModel.deleteMany({ recipientUserId: targetUserId }),
     ])
+    disconnectUserSockets(targetUserId.toString())
 
     await recordAuditLog({
       scope: 'platform',

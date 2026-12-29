@@ -12,6 +12,8 @@ export interface AuthContext {
   organizationId?: string
   organizationName?: string
   membershipId?: string
+  sessionFamilyId?: string
+  accessTokenExpiresAt?: Date
   isSuperadmin: boolean
   user?: UserDocument
   membership?: MembershipDocument

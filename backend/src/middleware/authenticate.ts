@@ -6,7 +6,7 @@ import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { UserModel, type UserDocument } from '../models/User.js'
-import { clearAuthCookies } from '../services/sessionService.js'
+import { clearAuthCookies, isSessionFamilyActive } from '../services/sessionService.js'
 import type { AuthContext } from '../types/express.js'
 import { AppError } from '../utils/errors.js'
 
@@ -48,7 +48,7 @@ export function toPublicAuthUser(auth: AuthContext): PublicAuthUserDto {
   }
 }
 
-function extractAccessToken(request: Request): string | undefined {
+export function extractAccessToken(request: Request): string | undefined {
   const authorization = request.get('authorization')
   if (typeof authorization === 'string') {
     const match = authorization.match(/^Bearer\s+(\S+)$/i)
@@ -152,6 +152,12 @@ export async function authenticateTokenString(token: string): Promise<AuthContex
   if (!mongoose.Types.ObjectId.isValid(payload.sub!)) {
     throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
   }
+  if (typeof payload.exp !== 'number') {
+    throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
+  }
+  if (typeof payload.sid !== 'string' || !payload.sid) {
+    throw new AppError(401, 'Your session must be refreshed. Please try again.', 'SESSION_UPGRADE_REQUIRED')
+  }
 
   if (typeof payload.jti !== 'string') {
     throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
@@ -171,7 +177,17 @@ export async function authenticateTokenString(token: string): Promise<AuthContex
     throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'USER_NOT_FOUND')
   }
 
-  return resolveAuthContextForUser(user)
+  const activeSession = await isSessionFamilyActive(user._id, payload.sid)
+  if (!activeSession) {
+    throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'SESSION_REVOKED')
+  }
+
+  const auth = await resolveAuthContextForUser(user)
+  return {
+    ...auth,
+    sessionFamilyId: payload.sid,
+    accessTokenExpiresAt: new Date(payload.exp * 1000),
+  }
 }
 
 export async function requireAuth(
@@ -196,7 +212,9 @@ export async function requireAuth(
     next()
   } catch (error) {
     if (error instanceof AppError) {
-      if (error.code !== 'READ_ONLY_ACCESS') clearAuthCookies(response)
+      if (error.code !== 'READ_ONLY_ACCESS' && error.code !== 'SESSION_UPGRADE_REQUIRED') {
+        clearAuthCookies(response)
+      }
       response.status(error.statusCode).json({ message: error.message, code: error.code })
       return
     }

@@ -6,7 +6,9 @@ export interface RefreshSessionDocument extends Document {
   accessTokenJti: string
   familyId: string
   expiresAt: Date
+  absoluteExpiresAt: Date
   revokedAt?: Date
+  familyRevokedAt?: Date
   revokedReason?: string
   replacedByTokenHash?: string
   ipAddress?: string
@@ -22,7 +24,9 @@ const refreshSessionSchema = new Schema<RefreshSessionDocument>(
     accessTokenJti: { type: String, required: true, select: false },
     familyId: { type: String, required: true, index: true },
     expiresAt: { type: Date, required: true },
+    absoluteExpiresAt: { type: Date, required: true },
     revokedAt: { type: Date },
+    familyRevokedAt: { type: Date },
     revokedReason: { type: String, trim: true, maxlength: 120 },
     replacedByTokenHash: { type: String, select: false },
     ipAddress: { type: String, trim: true, maxlength: 64 },

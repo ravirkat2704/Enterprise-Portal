@@ -29,6 +29,7 @@ import { acceptInvitation } from './invitationService.js'
 import {
   createRefreshSession,
   revokeAllUserSessions,
+  revokeRefreshFamily,
   revokeRefreshToken,
   rotateRefreshSession,
   type IssuedSession,
@@ -199,11 +200,21 @@ export async function refreshUserSession(
 
 export async function logoutSession(
   rawRefreshToken?: string,
-  actor?: { userId: string; email: string; role: string; organizationId?: string },
+  actor?: {
+    userId: string
+    email: string
+    role: string
+    organizationId?: string
+    sessionFamilyId?: string
+  },
   meta: SessionMetadata & { requestId?: string } = {},
 ): Promise<void> {
+  let familyId: string | undefined
   if (rawRefreshToken) {
-    await revokeRefreshToken(rawRefreshToken, 'logout')
+    familyId = await revokeRefreshToken(rawRefreshToken, 'logout')
+  }
+  if (!familyId && actor?.sessionFamilyId) {
+    await revokeRefreshFamily(actor.sessionFamilyId, 'logout')
   }
   if (actor) {
     await recordAuditLog({

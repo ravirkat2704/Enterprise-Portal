@@ -14,6 +14,7 @@ import { generateOpaqueToken, hashPassword, sha256Hex, verifyPassword } from '..
 import { AppError } from '../utils/errors.js'
 import { normalizeEmail, toObjectId } from '../utils/validation.js'
 import { createNotification, recordActivityEvent, recordAuditLog } from './auditService.js'
+import { revokeAllUserSessions } from './sessionService.js'
 
 export interface CreateInvitationInput {
   organizationId: string
@@ -363,6 +364,7 @@ export async function acceptInvitation(
       user.verified = true
       user.accountStatus = 'active'
       await user.save()
+      await revokeAllUserSessions(user._id, 'invitation_accepted')
     } else {
       user = await UserModel.create({
         fullName,
