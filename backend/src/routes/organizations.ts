@@ -350,9 +350,7 @@ router.get(
       deletedAt: { $exists: false },
     }
     const membership = request.orgContext?.membership
-    if (membership?.role === 'employee') {
-      filter.assigneeMembershipId = membership._id
-    } else if (membership?.role === 'manager') {
+    if (membership?.role === 'manager') {
       const [managedIds, memberProjectIds] = await Promise.all([
         ProjectModel.find({
           organizationId: orgObjectId,
@@ -366,6 +364,15 @@ router.get(
         }).distinct('projectId'),
       ])
       filter.projectId = { $in: [...managedIds, ...memberProjectIds] }
+    } else {
+      const activeProjectIds = await ProjectModel.distinct('_id', {
+        organizationId: orgObjectId,
+        deletedAt: { $exists: false },
+      })
+      filter.projectId = { $in: activeProjectIds }
+      if (membership?.role === 'employee') {
+        filter.assigneeMembershipId = membership._id
+      }
     }
     if (typeof request.query.status === 'string') {
       filter.status = request.query.status

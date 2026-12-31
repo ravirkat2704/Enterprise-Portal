@@ -478,7 +478,7 @@ export default function EmployeeDashboardPage() {
             title="Account Profile"
             subtitle="Manage your profile photo, contact number, designation, and city in one place"
             city={profile?.city ?? ''}
-            onSaveExtra={async (payload) => {
+            onSaveExtra={user?.organizationId ? async (payload) => {
               const res = await workspaceService.updateEmployeeProfile({
                 firstName: payload.firstName,
                 lastName: payload.lastName,
@@ -486,7 +486,7 @@ export default function EmployeeDashboardPage() {
                 city: payload.city || undefined,
               })
               setProfile(res.profile)
-            }}
+            } : undefined}
           />
         )}
       </CommandShell>

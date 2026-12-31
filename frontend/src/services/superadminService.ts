@@ -8,6 +8,21 @@ export type PaginationMeta = {
   totalPages: number
 }
 
+async function loadAllPlatformPages<T>(path: string, query = ''): Promise<{ items: T[]; pagination: PaginationMeta }> {
+  const separator = query ? '&' : ''
+  const first = await apiRequest<{ items: T[]; pagination: PaginationMeta }>(
+    `${path}?${query}${separator}page=1`,
+  )
+  const items = [...first.items]
+  for (let page = 2; page <= first.pagination.totalPages; page += 1) {
+    const next = await apiRequest<{ items: T[]; pagination: PaginationMeta }>(
+      `${path}?${query}${separator}page=${page}`,
+    )
+    items.push(...next.items)
+  }
+  return { items, pagination: first.pagination }
+}
+
 export type OverviewResponse = {
   organizations: number
   people: number
@@ -142,9 +157,11 @@ export type PlanRecord = {
 export const superadminService = {
   overview: () => apiRequest<OverviewResponse>('/platform/overview'),
   organizations: (query = '') =>
-    apiRequest<{ items: OrganizationRecord[]; pagination: PaginationMeta }>(
-      '/platform/organizations' + (query ? `?${query}` : ''),
-    ),
+    query.includes('page=')
+      ? apiRequest<{ items: OrganizationRecord[]; pagination: PaginationMeta }>(
+          '/platform/organizations' + (query ? `?${query}` : ''),
+        )
+      : loadAllPlatformPages<OrganizationRecord>('/platform/organizations', query),
   createOrganization: (input: {
     name: string
     adminEmail?: string
@@ -188,9 +205,11 @@ export const superadminService = {
       { method: 'POST', body: input },
     ),
   people: (query = '') =>
-    apiRequest<{ items: PlatformUserRecord[]; pagination: PaginationMeta }>(
-      '/platform/users' + (query ? `?${query}` : ''),
-    ),
+    query.includes('page=')
+      ? apiRequest<{ items: PlatformUserRecord[]; pagination: PaginationMeta }>(
+          '/platform/users' + (query ? `?${query}` : ''),
+        )
+      : loadAllPlatformPages<PlatformUserRecord>('/platform/users', query),
   workProjects: (query = '') =>
     apiRequest<{ items: PlatformProjectRecord[]; pagination: PaginationMeta }>(
       '/platform/projects' + (query ? `?${query}` : ''),
@@ -249,9 +268,11 @@ export const superadminService = {
   hierarchy: () =>
     apiRequest<{ organizations: PlatformHierarchyOrg[] }>('/platform/hierarchy'),
   invitations: (query = '') =>
-    apiRequest<{ items: PlatformInvitationRecord[]; pagination: PaginationMeta }>(
-      '/platform/invitations' + (query ? `?${query}` : ''),
-    ),
+    query.includes('page=')
+      ? apiRequest<{ items: PlatformInvitationRecord[]; pagination: PaginationMeta }>(
+          '/platform/invitations' + (query ? `?${query}` : ''),
+        )
+      : loadAllPlatformPages<PlatformInvitationRecord>('/platform/invitations', query),
   resendInvitation: (organizationId: string, invitationId: string) =>
     apiRequest<{ message: string; deliveredVia?: string }>(
       `/platform/invitations/${encodeURIComponent(organizationId)}/${encodeURIComponent(invitationId)}/resend`,
@@ -263,9 +284,11 @@ export const superadminService = {
       { method: 'POST' },
     ),
   auditLogs: (query = '') =>
-    apiRequest<{ items: AuditLogRecord[]; pagination: PaginationMeta }>(
-      '/platform/audit-logs' + (query ? `?${query}` : ''),
-    ),
+    query.includes('page=')
+      ? apiRequest<{ items: AuditLogRecord[]; pagination: PaginationMeta }>(
+          '/platform/audit-logs' + (query ? `?${query}` : ''),
+        )
+      : loadAllPlatformPages<AuditLogRecord>('/platform/audit-logs', query),
   settings: () => apiRequest<PlatformSettings>('/platform/settings'),
   updateSettings: (input: Partial<PlatformSettings>) =>
     apiRequest<PlatformSettings>('/platform/settings', { method: 'PATCH', body: input }),

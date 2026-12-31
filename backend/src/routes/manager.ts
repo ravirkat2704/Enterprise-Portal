@@ -221,8 +221,34 @@ router.post(
 router.get(
   '/activity',
   asyncHandler(async (request, response) => {
+    const orgId = request.orgContext!.organization._id
+    const managerMembershipId = request.auth!.membership!._id
+    const [directReportIds, managedProjectIds] = await Promise.all([
+      MembershipModel.distinct('_id', {
+        organizationId: orgId,
+        managerMembershipId,
+        status: { $ne: 'removed' },
+      }),
+      ProjectModel.distinct('_id', {
+        organizationId: orgId,
+        managerMembershipId,
+        deletedAt: { $exists: false },
+      }),
+    ])
+    const managedTaskIds = managedProjectIds.length
+      ? await TaskModel.distinct('_id', {
+          organizationId: orgId,
+          projectId: { $in: managedProjectIds },
+          deletedAt: { $exists: false },
+        })
+      : []
     const events = await ActivityEventModel.find({
-      organizationId: request.orgContext!.organization._id,
+      organizationId: orgId,
+      $or: [
+        { actorMembershipId: { $in: [managerMembershipId, ...directReportIds] } },
+        { entityType: 'project', entityId: { $in: managedProjectIds.map((id) => id.toString()) } },
+        { entityType: 'task', entityId: { $in: managedTaskIds.map((id) => id.toString()) } },
+      ],
     })
       .populate<{ actorMembershipId: { role?: string } | null }>('actorMembershipId', 'role')
       .sort({ createdAt: -1 })

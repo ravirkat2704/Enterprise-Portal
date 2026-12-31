@@ -162,13 +162,13 @@ export async function authenticateTokenString(token: string): Promise<AuthContex
   if (typeof payload.jti !== 'string') {
     throw new AppError(401, 'Your session is invalid. Please sign in again.', 'INVALID_TOKEN')
   }
-  const activeSession = await RefreshSessionModel.exists({
+  const activeJtiSession = await RefreshSessionModel.exists({
     userId: payload.sub,
     accessTokenJti: payload.jti,
     revokedAt: { $exists: false },
     expiresAt: { $gt: new Date() },
   })
-  if (!activeSession) {
+  if (!activeJtiSession) {
     throw new AppError(401, 'Your session has been revoked. Please sign in again.', 'SESSION_REVOKED')
   }
 

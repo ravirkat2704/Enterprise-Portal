@@ -44,11 +44,6 @@ export function emitPlatformEvent(event: string, payload: unknown): void {
   ioInstance.to('platform:superadmin').emit(event, payload)
 }
 
-export function disconnectUserSockets(userId: string): void {
-  if (!ioInstance) return
-  ioInstance.in(`user:${userId}`).disconnectSockets(true)
-}
-
 export function emitWorkspaceEvent(
   organizationId: string,
   projectId: string | undefined,

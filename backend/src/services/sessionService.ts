@@ -5,7 +5,6 @@ import { getAccessSecret, getEnv } from '../config/env.js'
 import { RefreshSessionModel } from '../models/RefreshSession.js'
 import { PlatformSettingsModel } from '../models/PlatformSettings.js'
 import { generateOpaqueToken, sha256Hex } from '../utils/crypto.js'
-import { disconnectUserSockets } from './auditService.js'
 import { AppError } from '../utils/errors.js'
 import { disconnectSessionFamilySockets, disconnectUserSockets } from './auditService.js'
 
@@ -20,7 +19,11 @@ export interface IssuedSession {
   refreshExpiresAt: Date
 }
 
-export function signAccessToken(userId: string, isSuperadmin: boolean, familyId: string): string {
+export function signAccessToken(
+  userId: string,
+  isSuperadmin: boolean,
+  familyId: string,
+): { token: string; jti: string } {
   const env = getEnv()
   const jti = generateOpaqueToken(12)
   const token = jwt.sign(
@@ -91,8 +94,9 @@ export async function createRefreshSession(
   familyId = generateOpaqueToken(16),
 ): Promise<IssuedSession> {
   const rawRefresh = generateOpaqueToken(48)
-  const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const refreshExpiresAt = await getSessionExpiry()
   const absoluteExpiresAt = refreshExpiresAt
+  const accessToken = signAccessToken(userId.toString(), isSuperadmin, familyId)
 
   await RefreshSessionModel.create({
     userId,
@@ -106,7 +110,7 @@ export async function createRefreshSession(
   })
 
   return {
-    accessToken: signAccessToken(userId.toString(), isSuperadmin, familyId),
+    accessToken: accessToken.token,
     refreshToken: rawRefresh,
     refreshExpiresAt,
   }
@@ -201,6 +205,8 @@ export async function rotateRefreshSession(
     throw new AppError(401, 'Your session is no longer valid. Please sign in again.', 'SESSION_CONFLICT')
   }
 
+  const accessToken = signAccessToken(existing.userId.toString(), isSuperadmin, existing.familyId)
+
   await RefreshSessionModel.create({
     userId: existing.userId,
     tokenHash: nextHash,
@@ -224,7 +230,7 @@ export async function rotateRefreshSession(
   return {
     userId: existing.userId,
     session: {
-      accessToken: signAccessToken(existing.userId.toString(), isSuperadmin, existing.familyId),
+      accessToken: accessToken.token,
       refreshToken: nextRawRefresh,
       refreshExpiresAt,
     },

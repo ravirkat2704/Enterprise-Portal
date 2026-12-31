@@ -27,7 +27,14 @@ import type { AuthContext } from '../types/express.js'
 import { AppError } from '../utils/errors.js'
 import { parsePagination } from '../utils/pagination.js'
 import { slugify, toObjectId } from '../utils/validation.js'
-import { disconnectUserSockets, recordActivityEvent, recordAuditLog } from './auditService.js'
+import {
+  disconnectUserSockets,
+  emitOrganizationEvent,
+  emitPlatformEvent,
+  emitUserEvent,
+  recordActivityEvent,
+  recordAuditLog,
+} from './auditService.js'
 import { createInvitation } from './invitationService.js'
 import { revokeAllUserSessions } from './sessionService.js'
 

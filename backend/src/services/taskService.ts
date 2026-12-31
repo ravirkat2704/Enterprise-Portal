@@ -4,6 +4,7 @@ import { AttachmentModel } from '../models/Attachment.js'
 import { AuditLogModel } from '../models/AuditLog.js'
 import { CommentModel } from '../models/Comment.js'
 import { MembershipModel } from '../models/Membership.js'
+import { OrganizationModel } from '../models/Organization.js'
 import { ProjectModel } from '../models/Project.js'
 import { TaskModel, type TaskPriority, type TaskStatus } from '../models/Task.js'
 import { TaskDependencyModel } from '../models/TaskDependency.js'
@@ -246,6 +247,11 @@ export async function createTask(
     }
   }
 
+  const defaultPriority = input.priority
+    ? input.priority
+    : (await OrganizationModel.findById(orgObjectId).select('settings.defaultTaskPriority').lean())
+        ?.settings?.defaultTaskPriority ?? 'medium'
+
   const task = await TaskModel.create({
     organizationId: orgObjectId,
     projectId: project._id,
@@ -254,7 +260,7 @@ export async function createTask(
     assigneeMembershipId: assigneeObjectId,
     creatorMembershipId: actor.membership?._id,
     reviewerMembershipId: reviewerObjectId,
-    priority: input.priority ?? 'medium',
+    priority: defaultPriority,
     deadline: input.deadline,
     status: 'todo',
     parentTaskId: parentTaskObjectId,
@@ -724,6 +730,14 @@ export async function addTaskComment(
   if (!actor.membership) {
     throw new AppError(403, 'Organization membership is required to comment.', 'FORBIDDEN')
   }
+  if (actor.membership.role === 'employee') {
+    const org = await OrganizationModel.findById(task.organizationId)
+      .select('settings.allowEmployeeComments')
+      .lean()
+    if (org?.settings?.allowEmployeeComments === false) {
+      throw new AppError(403, 'Employee comments are disabled by organization settings.', 'COMMENTS_DISABLED')
+    }
+  }
 
   const comment = await CommentModel.create({
     organizationId: task.organizationId,
@@ -818,6 +832,14 @@ export async function uploadTaskAttachment(
   const { task } = await assertTaskReadableByActor(actor, taskId)
   if (!actor.membership) {
     throw new AppError(403, 'Organization membership is required to upload attachments.', 'FORBIDDEN')
+  }
+  if (actor.membership.role === 'employee') {
+    const org = await OrganizationModel.findById(task.organizationId)
+      .select('settings.allowEmployeeAttachments')
+      .lean()
+    if (org?.settings?.allowEmployeeAttachments === false) {
+      throw new AppError(403, 'Employee attachments are disabled by organization settings.', 'ATTACHMENTS_DISABLED')
+    }
   }
 
   const stored = await savePrivateUpload(file)
