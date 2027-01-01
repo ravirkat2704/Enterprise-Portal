@@ -15,7 +15,7 @@ async function loadRequestPages(path: string): Promise<RequestPage> {
 
 export const courseService = {
   catalog: () => apiRequest<{ items: CourseRecord[] }>('/courses'),
-  myRequests: () => apiRequest<{ items: CourseRequestRecord[] }>('/courses/my-requests'),
+  myRequests: () => apiRequest<{ items: CourseRequestRecord[]; today: string }>('/courses/my-requests'),
   request: (courseId: string, durationMonths: CourseDurationMonths) =>
     apiRequest<{ request: CourseRequestRecord }>('/courses/requests', {
       method: 'POST',

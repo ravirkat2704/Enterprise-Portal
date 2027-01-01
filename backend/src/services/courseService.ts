@@ -1,4 +1,5 @@
 import { COURSE_DEFINITIONS, CourseModel, type CourseDomain } from '../models/Course.js'
+import { courseEndDate, courseProgress, courseToday } from '../utils/courseDates.js'
 import { CourseRequestModel, type CourseRequestDocument, type CourseRequestStatus } from '../models/CourseRequest.js'
 import { MembershipModel } from '../models/Membership.js'
 import { OrganizationModel } from '../models/Organization.js'
@@ -135,7 +136,7 @@ async function serializeRequests(requests: CourseRequestDocument[]) {
   const [courses, users, organizations, managers] = await Promise.all([
     CourseModel.find({ _id: { $in: courseIds } }).lean(),
     UserModel.find({ _id: { $in: userIds } }).select('fullName email').lean(),
-    OrganizationModel.find({ _id: { $in: orgIds } }).select('name').lean(),
+    OrganizationModel.find({ _id: { $in: orgIds } }).select('name settings.timezone').lean(),
     MembershipModel.find({ _id: { $in: managerIds } }).populate<{ userId: { fullName: string } }>('userId', 'fullName').lean(),
   ])
   const courseById = new Map(courses.map((course) => [course._id.toString(), course]))
@@ -150,6 +151,13 @@ async function serializeRequests(requests: CourseRequestDocument[]) {
     const manager = request.assignedManagerMembershipId
       ? managerById.get(request.assignedManagerMembershipId.toString())
       : undefined
+    const today = courseToday(organization?.settings?.timezone)
+    const dates = request.courseStartDate && request.courseEndDate ? {
+      startDate: request.courseStartDate,
+      endDate: request.courseEndDate,
+      source: request.courseDateSource,
+      ...courseProgress(request.courseStartDate, request.courseEndDate, today),
+    } : null
     return {
       id: request._id.toString(),
       status: request.status,
@@ -181,6 +189,8 @@ async function serializeRequests(requests: CourseRequestDocument[]) {
       ),
       priceAmountAtRequest: request.priceAmountAtRequest,
       durationMonths: request.durationMonths ?? 1,
+      dates,
+      today,
       currency: request.currency,
       requestedAt: request.requestedAt,
       assignedAt: request.assignedAt,
@@ -282,9 +292,25 @@ export async function submitCourseRequest(actor: AuthContext, courseId: string, 
 }
 
 export async function listEmployeeCourseRequests(actor: AuthContext) {
+  const organization = actor.organizationId
+    ? await OrganizationModel.findById(actor.organizationId).select('settings.timezone').lean()
+    : null
+  const start = courseToday(organization?.settings?.timezone)
+  const legacy = await CourseRequestModel.find({
+    employeeUserId: toObjectId(actor.userId, 'userId'), status: 'approved',
+    $or: [{ courseStartDate: { $exists: false } }, { courseEndDate: { $exists: false } }],
+  })
+  for (const request of legacy) {
+    const date = request.courseStartDate || start
+    await CourseRequestModel.updateOne({ _id: request._id }, { $set: {
+      courseStartDate: date,
+      courseEndDate: request.courseEndDate || courseEndDate(date, request.durationMonths || 1),
+      courseDateSource: request.courseDateSource || 'login_estimate',
+    } })
+  }
   const requests = await CourseRequestModel.find({ employeeUserId: toObjectId(actor.userId, 'userId') })
     .sort({ createdAt: -1 })
-  return { items: await serializeRequests(requests) }
+  return { items: await serializeRequests(requests), today: start }
 }
 
 export async function listPlatformCourseRequests(query: Record<string, unknown>) {
@@ -578,6 +604,12 @@ export async function decideCourseRequest(
   request.status = decision === 'approve' ? 'approved' : 'rejected'
   request.activeEmployeeUserId = undefined
   request.decidedAt = new Date()
+  if (decision === 'approve' && !request.courseStartDate) {
+    const organization = await OrganizationModel.findById(request.organizationId).select('settings.timezone').lean()
+    request.courseStartDate = courseToday(organization?.settings?.timezone, request.decidedAt)
+    request.courseEndDate = courseEndDate(request.courseStartDate, request.durationMonths)
+    request.courseDateSource = 'confirmed'
+  }
   request.decisionReason = reason?.trim()
   await request.save()
   emitCourseRequestUpdate(request)

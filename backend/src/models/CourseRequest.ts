@@ -17,6 +17,9 @@ export interface CourseRequestDocument extends Document {
   routedAt?: Date
   assignedAt?: Date
   decidedAt?: Date
+  courseStartDate?: string
+  courseEndDate?: string
+  courseDateSource?: 'confirmed' | 'login_estimate'
   decisionReason?: string
   createdAt: Date
   updatedAt: Date
@@ -44,6 +47,9 @@ const courseRequestSchema = new Schema<CourseRequestDocument>(
     routedAt: { type: Date },
     assignedAt: { type: Date },
     decidedAt: { type: Date },
+    courseStartDate: { type: String },
+    courseEndDate: { type: String },
+    courseDateSource: { type: String, enum: ['confirmed', 'login_estimate'] },
     decisionReason: { type: String, trim: true, maxlength: 500 },
   },
   { timestamps: true },

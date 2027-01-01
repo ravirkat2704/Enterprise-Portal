@@ -37,6 +37,7 @@ import { KanbanBoard } from '../components/dashboard/KanbanBoard'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
+import { displayCourseDate, inclusiveCourseDays, localCourseToday, previewCourseEnd } from '../lib/courseDates'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
@@ -90,6 +91,7 @@ export default function EmployeeDashboardPage() {
   const [notice, setNotice] = useState('')
   const [courses, setCourses] = useState<CourseRecord[]>([])
   const [courseRequests, setCourseRequests] = useState<CourseRequestRecord[]>([])
+  const [courseToday, setCourseToday] = useState(localCourseToday)
   const [uploadedSubmissions, setUploadedSubmissions] = useState<Set<string>>(() => new Set())
 
   const noticeTimerRef = useRef<number | null>(null)
@@ -125,6 +127,7 @@ export default function EmployeeDashboardPage() {
       const [catalog, requests] = await Promise.all([courseService.catalog(), courseService.myRequests()])
       setCourses(catalog.items)
       setCourseRequests(requests.items)
+      setCourseToday(requests.today)
       if (announce) showNotice('Course catalog synced.')
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to load courses.')
@@ -439,6 +442,7 @@ export default function EmployeeDashboardPage() {
           <CoursesView
             courses={courses}
             requests={courseRequests}
+            today={courseToday}
             busy={busy}
             organizationAssigned={Boolean(user?.organizationId)}
             onRequest={requestCourse}
@@ -544,12 +548,14 @@ export default function EmployeeDashboardPage() {
 function CoursesView({
   courses,
   requests,
+  today,
   busy,
   organizationAssigned,
   onRequest,
 }: {
   courses: CourseRecord[]
   requests: CourseRequestRecord[]
+  today: string
   busy: boolean
   organizationAssigned: boolean
   onRequest: (course: CourseRecord, durationMonths: CourseDurationMonths) => void
@@ -647,6 +653,12 @@ function CoursesView({
                             {[1, 2, 3, 4, 5, 6].map((months) => <option key={months} value={months}>{months} {months === 1 ? 'month' : 'months'}</option>)}
                           </select>
                         </label>
+                        <div className="rounded-xl border border-border bg-white/70 p-3 text-[11px] text-text">
+                          <p className="font-semibold">Estimated dates after confirmation</p>
+                          <p className="mt-1">Start: {displayCourseDate(today)}</p>
+                          <p>End: {displayCourseDate(previewCourseEnd(today, selectedDurations[course.id] ?? 1))}</p>
+                          <p>Total days: {inclusiveCourseDays(today, previewCourseEnd(today, selectedDurations[course.id] ?? 1))}</p>
+                        </div>
                         <button
                           type="button"
                           disabled={busy}
@@ -704,6 +716,14 @@ function CoursesView({
                             </span>
                           )}
                         </div>
+                        {request.dates && (
+                          <div className="mt-2 grid gap-1 text-[11px] text-text sm:grid-cols-2 lg:grid-cols-4">
+                            <span>Start: {displayCourseDate(request.dates.startDate)}</span>
+                            <span>End: {displayCourseDate(request.dates.endDate)}</span>
+                            <span>Total days: {request.dates.totalDays}</span>
+                            <span>Days left: {request.dates.daysLeft}</span>
+                          </div>
+                        )}
                         {request.status === 'pending_manager' && request.managerIsAssignable === false && (
                           <p className="mt-2 rounded-lg bg-amber-100/90 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
                             Your manager is unavailable. Your organization admin will reassign this request.

@@ -33,6 +33,16 @@ export type CourseRequestRecord = {
   managerIsAssignable?: boolean
   priceAmountAtRequest: number | null
   durationMonths: CourseDurationMonths
+  today?: string
+  dates?: {
+    startDate: string
+    endDate: string
+    source?: 'confirmed' | 'login_estimate'
+    totalDays: number
+    daysLeft: number
+    progressPercent: number
+    status: 'upcoming' | 'active' | 'completed'
+  } | null
   currency: 'INR'
   requestedAt: string
   assignedAt?: string

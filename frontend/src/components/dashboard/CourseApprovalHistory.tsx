@@ -1,5 +1,6 @@
 import type { CourseRequestRecord } from '../../types/courses'
 import { CommandCard } from './CommandPrimitives'
+import { displayCourseDate } from '../../lib/courseDates'
 
 export function CourseApprovalHistory({ requests, employeeView = false }: {
   requests: CourseRequestRecord[]
@@ -15,9 +16,28 @@ export function CourseApprovalHistory({ requests, employeeView = false }: {
     const courseTitle = latest.course?.name
     return (
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
-        <p className="text-sm font-bold">Hey {firstName}, you are now {courseTitle ? `a ${courseTitle} Intern` : 'a course intern'}!</p>
+        <p className="text-sm font-bold">{latest.dates?.status === 'completed'
+          ? `Hey ${firstName}, you completed ${courseTitle ?? 'your course'}!`
+          : latest.dates?.status === 'upcoming'
+            ? `Hey ${firstName}, your ${courseTitle ?? 'course'} starts soon.`
+            : `Hey ${firstName}, you are now ${courseTitle ? `a ${courseTitle} Intern` : 'a course intern'}!`}</p>
         <p className="mt-1 text-xs">Organization: {latest.organization?.name ?? 'Unavailable'}</p>
         <p className="mt-1 text-xs">Manager: {latest.manager?.fullName || 'Unavailable'}</p>
+        {latest.dates && (
+          <div className="mt-4 space-y-2 text-xs">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <span>Start: {displayCourseDate(latest.dates.startDate)}</span>
+              <span>End: {displayCourseDate(latest.dates.endDate)}</span>
+              <span>Total days: {latest.dates.totalDays}</span>
+              <span>Days left: {latest.dates.daysLeft}</span>
+            </div>
+            <div className="flex justify-between font-semibold"><span>{latest.dates.status}</span><span>{latest.dates.progressPercent}%</span></div>
+            <div className="h-2 overflow-hidden rounded-full bg-emerald-200" role="progressbar" aria-label="Course time elapsed" aria-valuenow={latest.dates.progressPercent} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${latest.dates.progressPercent}%` }} />
+            </div>
+            {latest.dates.source === 'login_estimate' && <p>Start date estimated from the first course login after this update.</p>}
+          </div>
+        )}
       </div>
     )
   }
@@ -35,6 +55,7 @@ export function CourseApprovalHistory({ requests, employeeView = false }: {
               <p className="mt-1 text-muted">Employee: {request.employee.fullName || 'Unavailable'}</p>
               <p className="mt-1 text-muted">Organization: {request.organization?.name ?? 'Unavailable'} · Manager: {request.manager?.fullName || 'Unavailable'}</p>
               <p className="mt-1 text-muted">Decision date: {request.decidedAt ? new Date(request.decidedAt).toLocaleDateString() : 'Unavailable'}</p>
+              {request.dates && <p className="mt-1 text-muted">{request.durationMonths} months · {displayCourseDate(request.dates.startDate)} – {displayCourseDate(request.dates.endDate)} · {request.dates.daysLeft} days left</p>}
               {request.status === 'rejected' && request.decisionReason && <p className="mt-1 text-muted">Reason: {request.decisionReason}</p>}
             </div>
           ))}
