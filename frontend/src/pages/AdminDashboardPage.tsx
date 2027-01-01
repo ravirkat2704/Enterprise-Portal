@@ -51,6 +51,7 @@ import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanB
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
+import { CourseProgressReports } from '../components/dashboard/CourseProgressReports'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
@@ -883,9 +884,13 @@ export default function AdminDashboardPage() {
             onDecline={setDecliningCourseRequest}
           />
           <CourseApprovalHistory requests={courseRequests} />
+          <CourseProgressReports requests={courseRequests} scope="Course reports for your organization." />
           </div>
         )}
-        {section === 'Reports' && <AdminReports busy={busy} onExport={handleExport} />}
+        {section === 'Reports' && <div className="space-y-5">
+          <AdminReports busy={busy} onExport={handleExport} />
+          <CourseProgressReports requests={courseRequests} scope="Course reports for your organization." />
+        </div>}
         {section === 'Organization Settings' && (
           <div className="space-y-5">
             <AccountProfileCard

@@ -51,6 +51,7 @@ import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
 import { courseService } from '../services/courseService'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
+import { CourseProgressReports } from '../components/dashboard/CourseProgressReports'
 import type { CourseRecord, CourseRequestRecord } from '../types/courses'
 import {
   superadminService,
@@ -1030,6 +1031,7 @@ export default function SuperadminDashboardPage() {
             onToggleActive={handleCourseActive}
           />
           <CourseApprovalHistory requests={courseRequests} />
+          <CourseProgressReports requests={courseRequests} scope="Course reports across all organizations." />
           </div>
         )}
       </CommandShell>

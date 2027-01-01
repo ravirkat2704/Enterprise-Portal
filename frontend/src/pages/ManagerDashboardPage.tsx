@@ -41,6 +41,7 @@ import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanB
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
+import { CourseProgressReports } from '../components/dashboard/CourseProgressReports'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
@@ -458,9 +459,11 @@ export default function ManagerDashboardPage() {
             onDecision={decideCourseRequest}
           />
           <CourseApprovalHistory requests={courseRequests} />
+          <CourseProgressReports requests={courseRequests} scope="Course reports for your assigned employees." />
           </div>
         )}
         {view === 'Reports' && (
+          <div className="space-y-5">
           <Reports
             members={members}
             tasks={tasks}
@@ -468,6 +471,8 @@ export default function ManagerDashboardPage() {
             busy={busy}
             onExport={handleExport}
           />
+          <CourseProgressReports requests={courseRequests} scope="Course reports for your assigned employees." />
+          </div>
         )}
         {view === 'Activity' && <ActivityFeed activity={activity} />}
         {view === 'My profile' && (
