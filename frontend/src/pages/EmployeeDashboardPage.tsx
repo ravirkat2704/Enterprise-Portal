@@ -37,7 +37,8 @@ import { KanbanBoard } from '../components/dashboard/KanbanBoard'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
-import { displayCourseDate, inclusiveCourseDays, localCourseToday, previewCourseEnd } from '../lib/courseDates'
+import { CourseTimeBar } from '../components/dashboard/CourseTimeBar'
+import { displayCourseDate, inclusiveCourseDays, previewCourseEnd } from '../lib/courseDates'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
@@ -91,7 +92,7 @@ export default function EmployeeDashboardPage() {
   const [notice, setNotice] = useState('')
   const [courses, setCourses] = useState<CourseRecord[]>([])
   const [courseRequests, setCourseRequests] = useState<CourseRequestRecord[]>([])
-  const [courseToday, setCourseToday] = useState(localCourseToday)
+  const [registrationDate, setRegistrationDate] = useState<string | null>(null)
   const [uploadedSubmissions, setUploadedSubmissions] = useState<Set<string>>(() => new Set())
 
   const noticeTimerRef = useRef<number | null>(null)
@@ -127,7 +128,7 @@ export default function EmployeeDashboardPage() {
       const [catalog, requests] = await Promise.all([courseService.catalog(), courseService.myRequests()])
       setCourses(catalog.items)
       setCourseRequests(requests.items)
-      setCourseToday(requests.today)
+      setRegistrationDate(requests.registrationDate)
       if (announce) showNotice('Course catalog synced.')
     } catch (cause) {
       showNotice(cause instanceof Error ? cause.message : 'Failed to load courses.')
@@ -442,7 +443,7 @@ export default function EmployeeDashboardPage() {
           <CoursesView
             courses={courses}
             requests={courseRequests}
-            today={courseToday}
+            registrationDate={registrationDate}
             busy={busy}
             organizationAssigned={Boolean(user?.organizationId)}
             onRequest={requestCourse}
@@ -548,14 +549,14 @@ export default function EmployeeDashboardPage() {
 function CoursesView({
   courses,
   requests,
-  today,
+  registrationDate,
   busy,
   organizationAssigned,
   onRequest,
 }: {
   courses: CourseRecord[]
   requests: CourseRequestRecord[]
-  today: string
+  registrationDate: string | null
   busy: boolean
   organizationAssigned: boolean
   onRequest: (course: CourseRecord, durationMonths: CourseDurationMonths) => void
@@ -573,7 +574,8 @@ function CoursesView({
     approved: 'Assigned',
     rejected: 'Declined',
   })[status]
-  const activeRequest = requests.find((request) => request.status === 'pending_routing' || request.status === 'pending_manager')
+  const activeRequest = requests.find((request) => request.status === 'pending_routing' || request.status === 'pending_manager' ||
+    (request.status === 'approved' && request.dates?.status !== 'completed'))
 
   return (
     <div className="space-y-5">
@@ -606,7 +608,7 @@ function CoursesView({
                 className={
                   'apple-glass flex flex-col justify-between rounded-2xl p-5 ' +
                   (existing ? 'apple-glass-highlight ' : '') +
-                  (unavailable ? 'pointer-events-none select-none opacity-50 blur-[2px]' : '')
+                  (unavailable ? 'pointer-events-none select-none opacity-60' : '')
                 }
               >
                 <div className="mb-4 border-b border-white/60 pb-3">
@@ -621,12 +623,12 @@ function CoursesView({
                       <GraduationCap className="size-4" />
                     </span>
                   </div>
-                  <p className="mt-1.5 text-xs leading-5 text-[#475569]">
+                  <p className={'mt-1.5 text-xs leading-5 text-[#475569] ' + (unavailable ? 'blur-[2px]' : '')}>
                     {course.description || 'Professional learning course'}
                   </p>
                 </div>
 
-                <div className="flex flex-1 flex-col gap-4">
+                <div className={'flex flex-1 flex-col gap-4 ' + (unavailable ? 'blur-[2px]' : '')}>
                   <div className="flex items-center justify-between rounded-xl border border-white/80 bg-white/65 px-4 py-3 backdrop-blur-sm">
                     <span className="text-[10px] font-bold uppercase tracking-wide text-[#475569]">Course price</span>
                     <b className="text-lg font-extrabold text-[#0f172a] tabular-nums">{formatPrice(course)}</b>
@@ -639,6 +641,10 @@ function CoursesView({
                       </div>
                       {existing.organization?.name ? <span className="block pt-1.5 font-medium text-[#0f172a]">{existing.organization.name}</span> : null}
                       {existing.manager?.fullName && existing.managerIsAssignable !== false ? <span className="block pt-1 font-normal text-[#0f172a]">Your manager: {existing.manager.fullName}</span> : null}
+                      {existing.dates && <div className="mt-3 space-y-2 text-[#0f172a]">
+                        <p>Start: {displayCourseDate(existing.dates.startDate)} · End: {displayCourseDate(existing.dates.endDate)}</p>
+                        <CourseTimeBar {...existing.dates} />
+                      </div>}
                     </div>
                   ) : (
                     !unavailable && (
@@ -654,10 +660,12 @@ function CoursesView({
                           </select>
                         </label>
                         <div className="rounded-xl border border-border bg-white/70 p-3 text-[11px] text-text">
-                          <p className="font-semibold">Estimated dates after confirmation</p>
-                          <p className="mt-1">Start: {displayCourseDate(today)}</p>
-                          <p>End: {displayCourseDate(previewCourseEnd(today, selectedDurations[course.id] ?? 1))}</p>
-                          <p>Total days: {inclusiveCourseDays(today, previewCourseEnd(today, selectedDurations[course.id] ?? 1))}</p>
+                          <p className="font-semibold">Course dates</p>
+                          {registrationDate ? <>
+                            <p className="mt-1">Start: {displayCourseDate(registrationDate)}</p>
+                            <p>End: {displayCourseDate(previewCourseEnd(registrationDate, selectedDurations[course.id] ?? 1))}</p>
+                            <p>Total days: {inclusiveCourseDays(registrationDate, previewCourseEnd(registrationDate, selectedDurations[course.id] ?? 1))}</p>
+                          </> : <p>Registration date needs review.</p>}
                         </div>
                         <button
                           type="button"

@@ -37,6 +37,9 @@ import { readPrivateObject, storePrivateObject } from './privateStorageService.j
 import { escapeCsvField, escapeSpreadsheetCell } from '../utils/sanitize.js'
 import { toObjectId } from '../utils/validation.js'
 import { recordAuditLog } from './auditService.js'
+import { courseReportRows } from './courseService.js'
+
+type ReportFilters = { from?: string; to?: string; employeeId?: string; courseId?: string; organizationId?: string; managerId?: string; courseStatus?: string }
 
 const MIME_BY_FORMAT: Record<ExportFormat, { mime: string; ext: string }> = {
   PDF: { mime: 'application/pdf', ext: 'pdf' },
@@ -109,7 +112,7 @@ async function resolveMembershipNames(membershipIds: Array<mongoose.Types.Object
   )
 }
 
-function parseReportFilters(filters: { from?: string; to?: string } = {}) {
+function parseReportFilters(filters: ReportFilters = {}) {
   const parse = (value: string | undefined, field: 'from' | 'to') => {
     if (!value) return undefined
     const date = new Date(value)
@@ -131,7 +134,7 @@ function parseReportFilters(filters: { from?: string; to?: string } = {}) {
   if (from) dateFilter.$gte = from
   if (to) dateFilter.$lte = to
   return {
-    normalized: { from: filters.from, to: filters.to },
+    normalized: { ...filters, from: filters.from, to: filters.to },
     dateFilter,
     hasDateFilter: Object.keys(dateFilter).length > 0,
     endOfWindow: to ?? new Date(),
@@ -181,10 +184,23 @@ async function gatherReportData(
   scope: 'platform' | 'organization',
   organizationId: string | undefined,
   reportType: string,
-  filters: { from?: string; to?: string } = {},
+  filters: ReportFilters = {},
   actor?: AuthContext,
 ): Promise<ReportTableData> {
   const { dateFilter, hasDateFilter, endOfWindow } = parseReportFilters(filters)
+
+  if (reportType === 'courses') {
+    if (!actor) throw new AppError(400, 'A report requester is required.', 'REPORT_REQUESTER_REQUIRED')
+    const rows = await courseReportRows(actor, scope, organizationId, filters)
+    return {
+      title: 'Course Progress Report',
+      headers: ['Employee', 'Employee ID', 'Email', 'Organization', 'Manager', 'Course', 'Months', 'Registration', 'Start', 'End', 'Total days', 'Days left', 'Elapsed %', 'Remaining %', 'Status'],
+      rows: rows.map((r) => [r.employee.fullName, r.employee.membershipId ?? r.employee.userId, r.employee.email,
+        r.organization?.name ?? '', r.manager?.fullName ?? '', r.course?.name ?? '', String(r.durationMonths),
+        r.registrationDate ?? '', r.dates?.startDate ?? '', r.dates?.endDate ?? '', String(r.dates?.totalDays ?? ''), String(r.dates?.daysLeft ?? ''),
+        r.dates ? String(r.dates.progressPercent) : '', r.dates ? String(100 - r.dates.progressPercent) : '', r.dates?.status ?? 'Dates pending']),
+    }
+  }
 
   if (scope === 'platform') {
     if (reportType === 'users') {
@@ -413,6 +429,14 @@ async function gatherReportData(
 }
 
 async function renderReportBuffer(data: ReportTableData, format: ExportFormat): Promise<Buffer> {
+  if (data.title === 'Course Progress Report' && (format === 'PDF' || format === 'Word')) {
+    const groups = [
+      ['Employee', [0, 1, 2]], ['Organization / Manager', [3, 4]], ['Course / Months', [5, 6]],
+      ['Registration / Dates', [7, 8, 9]], ['Days', [10, 11]], ['Time %', [12, 13]], ['Status', [14]],
+    ] as const
+    data = { ...data, headers: groups.map(([label]) => label), rows: data.rows.map((row) =>
+      groups.map(([, indexes]) => indexes.map((i) => row[i] ? cellText(row[i]!) : '').filter(Boolean).join('\n'))) }
+  }
   if (format === 'CSV') {
     const lines = [
       'Enterprise — Project & Team Management Platform',
@@ -874,7 +898,8 @@ async function renderReportBuffer(data: ReportTableData, format: ExportFormat): 
         1,
         ...row.map((cell) => {
           const links = cellLinks(cell)
-          return links.length ? links.length * 2 : Math.ceil(cellText(cell).length / Math.max(12, Math.floor(colW / 5)))
+            return links.length ? links.length * 2 : cellText(cell).split('\n').reduce((lines, line) =>
+              lines + Math.max(1, Math.ceil(line.length / Math.max(12, Math.floor(colW / 5)))), 0)
         }),
       )
       const rowH = Math.max(22, Math.min(90, estimatedLines * 11 + 8))
@@ -929,7 +954,7 @@ export async function createExportJob(
     organizationId?: string
     reportType: string
     format: ExportFormat
-    filters?: { from?: string; to?: string }
+    filters?: ReportFilters
   },
   meta: { requestId?: string; ipAddress?: string; userAgent?: string } = {},
 ) {

@@ -1,6 +1,8 @@
 import { startTransition, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { isSafeAvatarUrl } from '../../lib/utils'
+import { CourseReportControls, type CourseExportFormat } from './CourseProgressReports'
+import type { CourseReportFilters, CourseRequestRecord } from '../../types/courses'
 import {
   ArrowRight,
   Bell,
@@ -1283,20 +1285,33 @@ export function ReportExportCard({
   subtitle,
   busy = false,
   onExport,
+  courseRequests,
+  onCourseExport,
 }: {
   title: string
   subtitle: string
   busy?: boolean
   onExport: (format: 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT', range?: { from?: string; to?: string }) => void
+  courseRequests?: CourseRequestRecord[]
+  onCourseExport?: (format: CourseExportFormat, filters: CourseReportFilters) => void
 }) {
   const now = new Date()
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
   const today = now.toISOString().slice(0, 10)
   const [fromDate, setFromDate] = useState(monthStart)
   const [toDate, setToDate] = useState(today)
+  const [reportKind, setReportKind] = useState<'performance' | 'courses'>('performance')
 
   return (
     <CommandCard title={title} subtitle={subtitle} padded>
+      {courseRequests && onCourseExport && <label className="mb-4 block text-xs font-semibold text-text">
+        Report type
+        <select className="ml-2 rounded-xl border border-border bg-white px-3 py-2" value={reportKind} onChange={(e) => setReportKind(e.target.value as typeof reportKind)}>
+          <option value="performance">Team performance</option><option value="courses">Course progress</option>
+        </select>
+      </label>}
+      {reportKind === 'courses' && courseRequests && onCourseExport ?
+        <CourseReportControls requests={courseRequests} busy={busy} onExport={onCourseExport} /> : <>
       <div className="mb-4 grid gap-3 rounded-2xl border border-border bg-bg/60 p-3.5 sm:grid-cols-2 lg:max-w-lg">
         <label className="text-[11px] font-semibold text-text">
           From date
@@ -1330,6 +1345,7 @@ export function ReportExportCard({
           </button>
         ))}
       </div>
+      </>}
     </CommandCard>
   )
 }

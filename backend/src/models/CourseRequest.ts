@@ -19,7 +19,7 @@ export interface CourseRequestDocument extends Document {
   decidedAt?: Date
   courseStartDate?: string
   courseEndDate?: string
-  courseDateSource?: 'confirmed' | 'login_estimate'
+  courseDateSource?: 'confirmed' | 'login_estimate' | 'registration'
   decisionReason?: string
   createdAt: Date
   updatedAt: Date
@@ -49,7 +49,7 @@ const courseRequestSchema = new Schema<CourseRequestDocument>(
     decidedAt: { type: Date },
     courseStartDate: { type: String },
     courseEndDate: { type: String },
-    courseDateSource: { type: String, enum: ['confirmed', 'login_estimate'] },
+    courseDateSource: { type: String, enum: ['confirmed', 'login_estimate', 'registration'] },
     decisionReason: { type: String, trim: true, maxlength: 500 },
   },
   { timestamps: true },

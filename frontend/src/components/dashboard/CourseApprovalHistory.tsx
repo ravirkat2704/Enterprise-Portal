@@ -1,6 +1,7 @@
 import type { CourseRequestRecord } from '../../types/courses'
 import { CommandCard } from './CommandPrimitives'
 import { displayCourseDate } from '../../lib/courseDates'
+import { CourseTimeBar } from './CourseTimeBar'
 
 export function CourseApprovalHistory({ requests, employeeView = false }: {
   requests: CourseRequestRecord[]
@@ -31,11 +32,8 @@ export function CourseApprovalHistory({ requests, employeeView = false }: {
               <span>Total days: {latest.dates.totalDays}</span>
               <span>Days left: {latest.dates.daysLeft}</span>
             </div>
-            <div className="flex justify-between font-semibold"><span>{latest.dates.status}</span><span>{latest.dates.progressPercent}%</span></div>
-            <div className="h-2 overflow-hidden rounded-full bg-emerald-200" role="progressbar" aria-label="Course time elapsed" aria-valuenow={latest.dates.progressPercent} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${latest.dates.progressPercent}%` }} />
-            </div>
-            {latest.dates.source === 'login_estimate' && <p>Start date estimated from the first course login after this update.</p>}
+            <p className="font-semibold capitalize">{latest.dates.status}</p>
+            <CourseTimeBar {...latest.dates} />
           </div>
         )}
       </div>

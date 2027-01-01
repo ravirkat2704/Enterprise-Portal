@@ -41,13 +41,12 @@ import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanB
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
-import { CourseProgressReports } from '../components/dashboard/CourseProgressReports'
 import { TaskStructurePanel } from '../components/dashboard/TaskStructurePanel'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
 import { courseService, getCourseDomainLabel } from '../services/courseService'
-import type { CourseRequestRecord } from '../types/courses'
+import type { CourseReportFilters, CourseRequestRecord } from '../types/courses'
 import {
   workspaceService,
   type ActivityItem,
@@ -322,6 +321,17 @@ export default function ManagerDashboardPage() {
     }
   }
 
+  async function handleCourseExport(format: ExportFormat, filters: CourseReportFilters) {
+    setBusy(true)
+    try {
+      const job = await workspaceService.managerExportReport('courses', format, filters)
+      window.open(resolveBackendDownloadUrl(job.downloadUrl), '_blank', 'noopener,noreferrer')
+      announce(`${format} course report generated.`)
+    } catch (cause) {
+      announce(cause instanceof Error ? cause.message : 'Course report failed.')
+    } finally { setBusy(false) }
+  }
+
   async function decideCourseRequest(request: CourseRequestRecord, decision: 'approve' | 'reject') {
     setBusy(true)
     try {
@@ -459,7 +469,6 @@ export default function ManagerDashboardPage() {
             onDecision={decideCourseRequest}
           />
           <CourseApprovalHistory requests={courseRequests} />
-          <CourseProgressReports requests={courseRequests} scope="Course reports for your assigned employees." />
           </div>
         )}
         {view === 'Reports' && (
@@ -470,8 +479,9 @@ export default function ManagerDashboardPage() {
             metrics={metrics}
             busy={busy}
             onExport={handleExport}
+            courseRequests={courseRequests}
+            onCourseExport={handleCourseExport}
           />
-          <CourseProgressReports requests={courseRequests} scope="Course reports for your assigned employees." />
           </div>
         )}
         {view === 'Activity' && <ActivityFeed activity={activity} />}
@@ -1294,12 +1304,16 @@ function Reports({
   metrics,
   busy,
   onExport,
+  courseRequests,
+  onCourseExport,
 }: {
   members: DirectReport[]
   tasks: TaskRecord[]
   metrics: TaskMetrics | null
   busy: boolean
   onExport: (format: ExportFormat, range?: { from?: string; to?: string }) => void
+  courseRequests: CourseRequestRecord[]
+  onCourseExport: (format: ExportFormat, filters: CourseReportFilters) => void
 }) {
   return (
     <div className="space-y-5">
@@ -1343,6 +1357,8 @@ function Reports({
         subtitle="Filter by month or date range and download reports"
         busy={busy}
         onExport={onExport}
+        courseRequests={courseRequests}
+        onCourseExport={onCourseExport}
       />
     </div>
   )

@@ -1,5 +1,5 @@
 import { apiRequest } from './apiClient'
-import type { CourseDomain } from '../types/courses'
+import type { CourseDomain, CourseReportFilters } from '../types/courses'
 import type { PaginationMeta } from './superadminService'
 
 export type ExportFormat = 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT'
@@ -404,13 +404,13 @@ export const workspaceService = {
     ),
   exportOrgReport: (
     orgId: string,
-    reportType: 'tasks' | 'projects',
+    reportType: 'tasks' | 'projects' | 'courses',
     format: ExportFormat,
-    range?: { from?: string; to?: string },
+    range?: CourseReportFilters,
   ) =>
     apiRequest<{ downloadUrl: string; fileName?: string }>(
       `/organizations/${encodeURIComponent(orgId)}/reports`,
-      { method: 'POST', body: { reportType, format, ...(range?.from ? { from: range.from } : {}), ...(range?.to ? { to: range.to } : {}) } },
+        { method: 'POST', body: { reportType, format, ...range } },
     ),
 
   // Manager endpoints
@@ -443,13 +443,13 @@ export const workspaceService = {
       { method: 'POST', body: { action, ...(reason ? { reason } : {}) } },
     ),
   managerExportReport: (
-    reportType: 'tasks' | 'projects',
+    reportType: 'tasks' | 'projects' | 'courses',
     format: ExportFormat,
-    range?: { from?: string; to?: string },
+    range?: CourseReportFilters,
   ) =>
     apiRequest<{ downloadUrl: string; fileName?: string }>('/manager/reports', {
       method: 'POST',
-      body: { reportType, format, ...(range?.from ? { from: range.from } : {}), ...(range?.to ? { to: range.to } : {}) },
+        body: { reportType, format, ...range },
     }),
 
   // Project documents / attachments (backend-ready)
