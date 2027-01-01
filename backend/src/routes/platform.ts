@@ -183,9 +183,11 @@ const subscriptionSchema = z
 
 const exportReportSchema = z
   .object({
-    type: z.enum(['organizations', 'users']).default('organizations'),
+    type: z.enum(['organizations', 'users', 'courses']).default('organizations'),
     from: z.string().optional(),
     to: z.string().optional(),
+    employeeId: z.string().optional(), courseId: z.string().optional(), organizationId: z.string().optional(), managerId: z.string().optional(),
+    courseStatus: z.enum(['upcoming', 'active', 'completed']).optional(),
     format: z.enum(['PDF', 'CSV', 'Excel', 'Word', 'TXT']).default('PDF'),
   })
   .strict()
@@ -619,7 +621,7 @@ router.post(
         scope: 'platform',
         reportType: request.body.type,
         format: request.body.format,
-        filters: { from: request.body.from, to: request.body.to },
+          filters: { from: request.body.from, to: request.body.to, employeeId: request.body.employeeId, courseId: request.body.courseId, organizationId: request.body.organizationId, managerId: request.body.managerId, courseStatus: request.body.courseStatus },
       },
       {
         requestId: request.requestId,

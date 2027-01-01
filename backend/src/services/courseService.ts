@@ -135,7 +135,7 @@ async function serializeRequests(requests: CourseRequestDocument[]) {
   const managerIds = [...new Set(requests.flatMap((request) => request.assignedManagerMembershipId ? [request.assignedManagerMembershipId.toString()] : []))]
   const [courses, users, organizations, managers] = await Promise.all([
     CourseModel.find({ _id: { $in: courseIds } }).lean(),
-    UserModel.find({ _id: { $in: userIds } }).select('fullName email').lean(),
+    UserModel.find({ _id: { $in: userIds } }).select('fullName email createdAt').lean(),
     OrganizationModel.find({ _id: { $in: orgIds } }).select('name settings.timezone').lean(),
     MembershipModel.find({ _id: { $in: managerIds } }).populate<{ userId: { fullName: string } }>('userId', 'fullName').lean(),
   ])
@@ -143,6 +143,41 @@ async function serializeRequests(requests: CourseRequestDocument[]) {
   const userById = new Map(users.map((user) => [user._id.toString(), user]))
   const orgById = new Map(organizations.map((organization) => [organization._id.toString(), organization]))
   const managerById = new Map(managers.map((manager) => [manager._id.toString(), manager]))
+
+  const updates = []
+  for (const request of requests) {
+    if (request.status !== 'approved') continue
+    const employee = userById.get(request.employeeUserId.toString())
+    const organization = request.organizationId ? orgById.get(request.organizationId.toString()) : undefined
+    if (!employee?.createdAt) continue
+    const timezone = organization?.settings?.timezone
+    const registrationDate = courseToday(timezone, employee.createdAt)
+    const autoApprovedDate = request.decidedAt ? courseToday(timezone, request.decidedAt) : undefined
+    const hasConfirmedStart = Boolean(request.courseStartDate &&
+      (!request.courseDateSource || (request.courseDateSource === 'confirmed' && request.courseStartDate !== autoApprovedDate)))
+    if (hasConfirmedStart) {
+      if (!request.courseEndDate && request.courseStartDate) {
+        const end = courseEndDate(request.courseStartDate, request.durationMonths || 1)
+        updates.push({ updateOne: { filter: { _id: request._id, courseDateSource: request.courseDateSource ?? { $exists: false } },
+          update: { $set: { courseEndDate: end, courseDateSource: 'confirmed' as const } } } })
+        request.courseEndDate = end
+        request.courseDateSource = 'confirmed'
+      }
+      continue
+    }
+    const needsRegistrationDate = !request.courseStartDate || !request.courseEndDate ||
+      request.courseDateSource === 'login_estimate' ||
+      (request.courseDateSource === 'confirmed' && request.courseStartDate === autoApprovedDate)
+    if (!needsRegistrationDate) continue
+    const start = registrationDate
+    const end = courseEndDate(start, request.durationMonths || 1)
+    updates.push({ updateOne: { filter: { _id: request._id, courseDateSource: request.courseDateSource ?? { $exists: false } },
+      update: { $set: { courseStartDate: start, courseEndDate: end, courseDateSource: 'registration' as const } } } })
+    request.courseStartDate = start
+    request.courseEndDate = end
+    request.courseDateSource = 'registration'
+  }
+  if (updates.length) await CourseRequestModel.bulkWrite(updates)
 
   return requests.map((request) => {
     const course = courseById.get(request.courseId.toString())
@@ -189,6 +224,7 @@ async function serializeRequests(requests: CourseRequestDocument[]) {
       ),
       priceAmountAtRequest: request.priceAmountAtRequest,
       durationMonths: request.durationMonths ?? 1,
+      registrationDate: employee?.createdAt ? courseToday(organization?.settings?.timezone, employee.createdAt) : null,
       dates,
       today,
       currency: request.currency,
@@ -213,6 +249,12 @@ export async function submitCourseRequest(actor: AuthContext, courseId: string, 
     status: { $in: ACTIVE_REQUEST_STATUSES },
   })
   if (existing) throw new AppError(409, 'You already have a course request awaiting a decision.', 'ACTIVE_COURSE_REQUEST_EXISTS')
+
+  const approved = await CourseRequestModel.find({ employeeUserId: toObjectId(actor.userId, 'userId'), status: 'approved' })
+  const assignments = await serializeRequests(approved)
+  if (assignments.some((assignment) => !assignment.dates || assignment.dates.status !== 'completed')) {
+    throw new AppError(409, 'You already have an active course assignment.', 'ACTIVE_COURSE_EXISTS')
+  }
 
   // Older approved requests may still hold the unique pending-request slot.
   await CourseRequestModel.updateMany(
@@ -295,22 +337,32 @@ export async function listEmployeeCourseRequests(actor: AuthContext) {
   const organization = actor.organizationId
     ? await OrganizationModel.findById(actor.organizationId).select('settings.timezone').lean()
     : null
-  const start = courseToday(organization?.settings?.timezone)
-  const legacy = await CourseRequestModel.find({
-    employeeUserId: toObjectId(actor.userId, 'userId'), status: 'approved',
-    $or: [{ courseStartDate: { $exists: false } }, { courseEndDate: { $exists: false } }],
-  })
-  for (const request of legacy) {
-    const date = request.courseStartDate || start
-    await CourseRequestModel.updateOne({ _id: request._id }, { $set: {
-      courseStartDate: date,
-      courseEndDate: request.courseEndDate || courseEndDate(date, request.durationMonths || 1),
-      courseDateSource: request.courseDateSource || 'login_estimate',
-    } })
-  }
+  const employee = await UserModel.findById(actor.userId).select('createdAt').lean()
+  const registrationDate = employee?.createdAt ? courseToday(organization?.settings?.timezone, employee.createdAt) : null
   const requests = await CourseRequestModel.find({ employeeUserId: toObjectId(actor.userId, 'userId') })
     .sort({ createdAt: -1 })
-  return { items: await serializeRequests(requests), today: start }
+  return { items: await serializeRequests(requests), today: courseToday(organization?.settings?.timezone), registrationDate }
+}
+
+export async function courseReportRows(
+  actor: AuthContext,
+  scope: 'platform' | 'organization',
+  organizationId: string | undefined,
+  filters: { from?: string; to?: string; employeeId?: string; courseId?: string; organizationId?: string; managerId?: string; courseStatus?: string },
+) {
+  const query: Record<string, unknown> = { status: 'approved' }
+  if (scope === 'organization') query.organizationId = toObjectId(organizationId ?? '', 'organizationId')
+  else if (filters.organizationId) query.organizationId = toObjectId(filters.organizationId, 'organizationId')
+  if (actor.membership?.role === 'manager' && !actor.isSuperadmin) query.assignedManagerMembershipId = actor.membership._id
+  if (filters.employeeId) query.employeeUserId = toObjectId(filters.employeeId, 'employeeId')
+  if (filters.courseId) query.courseId = toObjectId(filters.courseId, 'courseId')
+  if (filters.managerId && actor.membership?.role !== 'manager') query.assignedManagerMembershipId = toObjectId(filters.managerId, 'managerId')
+  const requests = await CourseRequestModel.find(query).sort({ decidedAt: -1 }).limit(10001)
+  if (requests.length > 10000) throw new AppError(413, 'Narrow the course report scope.', 'REPORT_TOO_LARGE')
+  const rows = await serializeRequests(requests)
+  return rows.filter((row) => (!filters.courseStatus || row.dates?.status === filters.courseStatus) &&
+    (!filters.from || (row.dates && row.dates.endDate >= filters.from)) &&
+    (!filters.to || (row.dates && row.dates.startDate <= filters.to)))
 }
 
 export async function listPlatformCourseRequests(query: Record<string, unknown>) {
@@ -606,9 +658,12 @@ export async function decideCourseRequest(
   request.decidedAt = new Date()
   if (decision === 'approve' && !request.courseStartDate) {
     const organization = await OrganizationModel.findById(request.organizationId).select('settings.timezone').lean()
-    request.courseStartDate = courseToday(organization?.settings?.timezone, request.decidedAt)
-    request.courseEndDate = courseEndDate(request.courseStartDate, request.durationMonths)
-    request.courseDateSource = 'confirmed'
+    const employee = await UserModel.findById(request.employeeUserId).select('createdAt').lean()
+    if (employee?.createdAt) {
+      request.courseStartDate = courseToday(organization?.settings?.timezone, employee.createdAt)
+      request.courseEndDate = courseEndDate(request.courseStartDate, request.durationMonths)
+      request.courseDateSource = 'registration'
+    }
   }
   request.decisionReason = reason?.trim()
   await request.save()

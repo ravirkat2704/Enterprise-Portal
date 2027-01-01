@@ -51,12 +51,12 @@ import { KanbanBoard, type KanbanLaneKey } from '../components/dashboard/KanbanB
 import { ProjectDocumentsModal } from '../components/dashboard/ProjectDocumentsModal'
 import { ProjectDiscussionPanel } from '../components/dashboard/ProjectDiscussionPanel'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
-import { CourseProgressReports } from '../components/dashboard/CourseProgressReports'
+import { CourseReportControls } from '../components/dashboard/CourseProgressReports'
 import { subscribeToRealtime } from '../lib/realtime'
 import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
 import { courseService, getCourseDomainLabel } from '../services/courseService'
-import type { CourseDomain, CourseRecord, CourseRequestRecord } from '../types/courses'
+import type { CourseDomain, CourseRecord, CourseReportFilters, CourseRequestRecord } from '../types/courses'
 import {
   workspaceService,
   type ActivityItem,
@@ -612,6 +612,17 @@ export default function AdminDashboardPage() {
     }
   }
 
+  async function handleCourseExport(format: ExportFormat, filters: CourseReportFilters) {
+    setBusy(true)
+    try {
+      const job = await workspaceService.exportOrgReport(orgId, 'courses', format, filters)
+      window.open(resolveBackendDownloadUrl(job.downloadUrl), '_blank', 'noopener,noreferrer')
+      showNotice(`${format} course report generated.`)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Course report failed.')
+    } finally { setBusy(false) }
+  }
+
   async function handleUpdateSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -884,12 +895,10 @@ export default function AdminDashboardPage() {
             onDecline={setDecliningCourseRequest}
           />
           <CourseApprovalHistory requests={courseRequests} />
-          <CourseProgressReports requests={courseRequests} scope="Course reports for your organization." />
           </div>
         )}
         {section === 'Reports' && <div className="space-y-5">
-          <AdminReports busy={busy} onExport={handleExport} />
-          <CourseProgressReports requests={courseRequests} scope="Course reports for your organization." />
+          <AdminReports busy={busy} onExport={handleExport} courseRequests={courseRequests} onCourseExport={handleCourseExport} />
         </div>}
         {section === 'Organization Settings' && (
           <div className="space-y-5">
@@ -2121,15 +2130,19 @@ function Invitations({
 function AdminReports({
   busy,
   onExport,
+  courseRequests,
+  onCourseExport,
 }: {
   busy: boolean
+  courseRequests: CourseRequestRecord[]
+  onCourseExport: (format: ExportFormat, filters: CourseReportFilters) => void
   onExport: (
     reportType: 'tasks' | 'projects',
     format: ExportFormat,
     range?: { from?: string; to?: string },
   ) => void
 }) {
-  const [reportType, setReportType] = useState<'tasks' | 'projects'>('tasks')
+  const [reportType, setReportType] = useState<'tasks' | 'projects' | 'courses'>('tasks')
   const now = new Date()
   const formatLocalDate = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -2146,6 +2159,7 @@ function AdminReports({
             [
               ['tasks', 'Task & Monthly Performance', 'Open, overdue, and completed tasks for the selected period'],
               ['projects', 'Project Progress', 'Completion, deadlines, and project status'],
+              ['courses', 'Course Progress', 'Employee courses, dates and remaining days'],
             ] as const
           ).map(([key, title, desc]) => (
             <button
@@ -2167,7 +2181,7 @@ function AdminReports({
             </button>
           ))}
         </div>
-        <div className="mt-4 grid gap-3 rounded-2xl border border-border bg-bg/60 p-3.5 sm:grid-cols-2">
+        {reportType === 'courses' ? <div className="mt-4"><CourseReportControls requests={courseRequests} busy={busy} onExport={onCourseExport} /></div> : <div className="mt-4 grid gap-3 rounded-2xl border border-border bg-bg/60 p-3.5 sm:grid-cols-2">
           <label className="text-[11px] font-semibold text-text">
             From date
             <input
@@ -2186,9 +2200,9 @@ function AdminReports({
               className="sr-input mt-1 block h-9 w-full rounded-xl border border-border px-3 text-xs"
             />
           </label>
-        </div>
+        </div>}
       </CommandCard>
-      <CommandCard title="Export Format" subtitle="Generates an organization-scoped download for the selected dates" padded>
+      {reportType !== 'courses' && <CommandCard title="Export Format" subtitle="Generates an organization-scoped download for the selected dates" padded>
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {(['PDF', 'CSV', 'Excel', 'Word', 'TXT'] as const).map((f) => (
             <button
@@ -2202,7 +2216,7 @@ function AdminReports({
             </button>
           ))}
         </div>
-      </CommandCard>
+      </CommandCard>}
     </div>
   )
 }

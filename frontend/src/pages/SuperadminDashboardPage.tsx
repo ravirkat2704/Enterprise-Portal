@@ -51,8 +51,8 @@ import { resolveBackendDownloadUrl } from '../services/apiClient'
 import { authService } from '../services/authService'
 import { courseService } from '../services/courseService'
 import { CourseApprovalHistory } from '../components/dashboard/CourseApprovalHistory'
-import { CourseProgressReports } from '../components/dashboard/CourseProgressReports'
-import type { CourseRecord, CourseRequestRecord } from '../types/courses'
+import { CourseReportControls } from '../components/dashboard/CourseProgressReports'
+import type { CourseRecord, CourseReportFilters, CourseRequestRecord } from '../types/courses'
 import {
   superadminService,
   type AuditLogRecord,
@@ -121,7 +121,7 @@ export default function SuperadminDashboardPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [format, setFormat] = useState<'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT'>('PDF')
-  const [reportType, setReportType] = useState<'organizations' | 'users'>('organizations')
+  const [reportType, setReportType] = useState<'organizations' | 'users' | 'courses'>('organizations')
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null)
   const [organizations, setOrganizations] = useState<OrganizationRecord[]>([])
@@ -581,6 +581,7 @@ export default function SuperadminDashboardPage() {
   }
 
   async function handleGenerateReport() {
+    if (reportType === 'courses') return
     setBusy(true)
     try {
       const job = await superadminService.generateReport({ type: reportType, format })
@@ -592,6 +593,17 @@ export default function SuperadminDashboardPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function handleCourseExport(format: 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT', filters: CourseReportFilters) {
+    setBusy(true)
+    try {
+      const job = await superadminService.generateReport({ type: 'courses', format, ...filters })
+      window.open(resolveBackendDownloadUrl(job.downloadUrl), '_blank', 'noopener,noreferrer')
+      showNotice(`${format} course report generated.`)
+    } catch (cause) {
+      showNotice(cause instanceof Error ? cause.message : 'Course report failed.')
+    } finally { setBusy(false) }
   }
 
   async function handlePlatformProjectStatus(id: string, status: PlatformProjectRecord['status']) {
@@ -1005,6 +1017,8 @@ export default function SuperadminDashboardPage() {
             setFormat={setFormat}
             busy={busy}
             onGenerate={handleGenerateReport}
+            courseRequests={courseRequests}
+            onCourseExport={handleCourseExport}
           />
         )}
         {section === 'Platform Settings' && (
@@ -1031,7 +1045,6 @@ export default function SuperadminDashboardPage() {
             onToggleActive={handleCourseActive}
           />
           <CourseApprovalHistory requests={courseRequests} />
-          <CourseProgressReports requests={courseRequests} scope="Course reports across all organizations." />
           </div>
         )}
       </CommandShell>
@@ -2359,13 +2372,17 @@ function ReportsView({
   setFormat,
   busy,
   onGenerate,
+  courseRequests,
+  onCourseExport,
 }: {
-  reportType: 'organizations' | 'users'
-  setReportType: (v: 'organizations' | 'users') => void
+  reportType: 'organizations' | 'users' | 'courses'
+  setReportType: (v: 'organizations' | 'users' | 'courses') => void
   format: 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT'
   setFormat: (s: 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT') => void
   busy: boolean
   onGenerate: () => void
+  courseRequests: CourseRequestRecord[]
+  onCourseExport: (format: 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT', filters: CourseReportFilters) => void
 }) {
   return (
     <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
@@ -2378,6 +2395,7 @@ function ReportsView({
                 [
                   ['organizations', 'Organizations Directory', 'Status, slugs & creation dates', Building2],
                   ['users', 'Platform Users', 'Accounts, emails & access states', Users],
+                  ['courses', 'Course Progress', 'Employee courses and remaining days', GraduationCap],
                 ] as const
               ).map(([key, label, desc, Icon]) => {
                 const selected = reportType === key
@@ -2411,6 +2429,7 @@ function ReportsView({
             </div>
           </div>
 
+          {reportType === 'courses' ? <CourseReportControls requests={courseRequests} showOrganizations busy={busy} onExport={onCourseExport} /> : <>
           <div>
             <p className="mb-2.5 text-[11px] font-semibold text-text">2. Choose export format</p>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
@@ -2443,6 +2462,7 @@ function ReportsView({
             <Download className="size-4" />
             Generate &amp; download {format} report
           </button>
+          </>}
         </div>
       </CommandCard>
 

@@ -1,5 +1,14 @@
 export type CourseDomain = string
 export type CourseDurationMonths = 1 | 2 | 3 | 4 | 5 | 6
+export type CourseReportFilters = {
+  from?: string
+  to?: string
+  employeeId?: string
+  courseId?: string
+  organizationId?: string
+  managerId?: string
+  courseStatus?: 'upcoming' | 'active' | 'completed'
+}
 
 export type CourseRecord = {
   id: string
@@ -34,10 +43,11 @@ export type CourseRequestRecord = {
   priceAmountAtRequest: number | null
   durationMonths: CourseDurationMonths
   today?: string
+  registrationDate?: string | null
   dates?: {
     startDate: string
     endDate: string
-    source?: 'confirmed' | 'login_estimate'
+    source?: 'confirmed' | 'login_estimate' | 'registration'
     totalDays: number
     daysLeft: number
     progressPercent: number

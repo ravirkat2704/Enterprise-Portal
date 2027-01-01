@@ -302,10 +302,15 @@ export const superadminService = {
     maxStorageMb: number
   }) => apiRequest<{ plan: PlanRecord }>('/platform/plans', { method: 'POST', body: input }),
   generateReport: (input: {
-    type: 'organizations' | 'users'
+      type: 'organizations' | 'users' | 'courses'
     format: 'PDF' | 'CSV' | 'Excel' | 'Word' | 'TXT'
     from?: string
     to?: string
+      employeeId?: string
+      courseId?: string
+      organizationId?: string
+      managerId?: string
+      courseStatus?: 'upcoming' | 'active' | 'completed'
   }) =>
     apiRequest<{ id: string; fileName?: string; downloadUrl: string }>('/platform/reports', {
       method: 'POST',

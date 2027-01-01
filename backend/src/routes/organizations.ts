@@ -146,10 +146,12 @@ const orgSettingsSchema = z
 
 const orgExportSchema = z
   .object({
-    reportType: z.enum(['tasks', 'projects']).default('tasks'),
+    reportType: z.enum(['tasks', 'projects', 'courses']).default('tasks'),
     format: z.enum(['PDF', 'CSV', 'Excel', 'Word', 'TXT']).default('PDF'),
     from: z.string().optional(),
     to: z.string().optional(),
+    employeeId: z.string().optional(), courseId: z.string().optional(), managerId: z.string().optional(),
+    courseStatus: z.enum(['upcoming', 'active', 'completed']).optional(),
   })
   .strict()
 
@@ -542,7 +544,7 @@ router.post(
         organizationId: String(request.params.organizationId),
         reportType: request.body.reportType,
         format: request.body.format,
-        filters: { from: request.body.from, to: request.body.to },
+        filters: { from: request.body.from, to: request.body.to, employeeId: request.body.employeeId, courseId: request.body.courseId, managerId: request.body.managerId, courseStatus: request.body.courseStatus },
       },
       {
         requestId: request.requestId,

@@ -31,10 +31,12 @@ const restrictSchema = z
 
 const exportSchema = z
   .object({
-    reportType: z.enum(['tasks', 'projects']).default('tasks'),
+    reportType: z.enum(['tasks', 'projects', 'courses']).default('tasks'),
     format: z.enum(['PDF', 'CSV', 'Excel', 'Word', 'TXT']).default('PDF'),
     from: z.string().optional(),
     to: z.string().optional(),
+    employeeId: z.string().optional(), courseId: z.string().optional(), managerId: z.string().optional(),
+    courseStatus: z.enum(['upcoming', 'active', 'completed']).optional(),
   })
   .strict()
 
@@ -206,7 +208,7 @@ router.post(
         organizationId: request.orgContext!.organization._id.toString(),
         reportType: request.body.reportType,
         format: request.body.format,
-        filters: { from: request.body.from, to: request.body.to },
+        filters: { from: request.body.from, to: request.body.to, employeeId: request.body.employeeId, courseId: request.body.courseId, managerId: request.body.managerId, courseStatus: request.body.courseStatus },
       },
       {
         requestId: request.requestId,
